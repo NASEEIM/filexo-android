@@ -68,6 +68,11 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/download-artifact@v4
         with: { name: test-build, path: . }
+      # إذا كانت موقّعة نفحص الملف نفسه الذي سيثبّته الناس
+      - if: needs.build.outputs.signed
+        uses: actions/download-artifact@v4
+        with: { name: FILEXO, path: signed }
+      - run: if [ -f signed/FILEXO.apk ]; then cp signed/FILEXO.apk app-debug.apk; echo "testing the signed app"; fi
       - run: echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
         with:
