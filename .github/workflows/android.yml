@@ -2,14 +2,14 @@ name: Build APK
 on:
   workflow_dispatch:
     inputs:
-      host: { description: "Site host", required: true, default: "file-editor-translator-production.up.railway.app" }
+      host: { description: "Site host", required: true, default: "filexo.app" }
   push:
     branches: [main]
     paths: ["android/**", ".github/workflows/android.yml"]
 permissions:
   contents: read
 env:
-  HOST: ${{ inputs.host || 'file-editor-translator-production.up.railway.app' }}
+  HOST: ${{ inputs.host || 'filexo.app' }}
 jobs:
   build:
     runs-on: ubuntu-24.04
