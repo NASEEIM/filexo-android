@@ -38,7 +38,12 @@ jobs:
           umask 077
           export SIGN_FILE="$RUNNER_TEMP/app.p12"
           trap 'rm -f "$SIGN_FILE"' EXIT
-          printf %s "$SIGN_B64" | base64 -di > "$SIGN_FILE"
+          # نتساهل مع المسافات وسطر العنوان عند اللصق، ونقول ما الناقص بدون عرض أي حرف من المفتاح
+          B64=$(printf %s "$SIGN_B64" | tr -d '[:space:]' | sed -E 's/^=*SIGN_KEYSTORE=*//')
+          case "$B64" in MII*) START=yes ;; *) START=no ;; esac
+          echo "key text: length ${#B64}, starts correctly: $START; password length ${#SIGN_PASS}"
+          printf %s "$B64" | base64 -d > "$SIGN_FILE" || { echo "::error::SIGN_KEYSTORE is incomplete"; exit 1; }
+          keytool -list -keystore "$SIGN_FILE" -storepass:env SIGN_PASS -alias filexo > /dev/null || { echo "::error::SIGN_PASS does not match SIGN_KEYSTORE"; exit 1; }
           cd android
           gradle --no-daemon assembleRelease bundleRelease "-PsiteHost=$HOST" "-Pbuild=$GITHUB_RUN_NUMBER"
           "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk
