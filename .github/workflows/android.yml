@@ -55,7 +55,7 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      matrix: { api: [26, 34] }
+      matrix: { api: [30, 34, 36] }
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
@@ -68,7 +68,7 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: bash android/phone-test.sh
+          script: bash android/phone-test.sh ${{ matrix.api }}
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: "phone-${{ matrix.api }}", path: shots/, retention-days: 3 }

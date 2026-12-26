@@ -76,6 +76,9 @@ class MainActivity : Activity() {
         make()
         if (state == null || web.restoreState(state) == null) web.loadUrl(home)
         if (state == null) take(intent)
+        // الموقع يحتاج محرك عرض حديثاً، وبعض الجوالات توقف تحديثه
+        val engine = Regex("Chrome/(\\d+)").find(web.settings.userAgentString)?.groupValues?.get(1)?.toIntOrNull()
+        if (engine != null && engine < 92) AlertDialog.Builder(this).setMessage(R.string.old_engine).setPositiveButton(R.string.close, null).show()
     }
 
     private fun make() {

@@ -9,5 +9,6 @@
     <string name="share">Share</string>
     <string name="close">Close</string>
     <string name="offline">No internet connection</string>
+    <string name="old_engine">The display engine on this phone is out of date. Update Chrome and Android System WebView from the store, then open FILEXO again.</string>
     <string name="retry">Try again</string>
 </resources>

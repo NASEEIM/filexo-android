@@ -1,18 +1,25 @@
 #!/usr/bin/env bash
-# فحص سريع على جوال تجريبي: الفتح، ومشاركة ملف من تطبيق آخر، وزر الرجوع
+# فحص على جوال تجريبي: الفتح، ومشاركة ملف من تطبيق آخر، وزر الرجوع. يقرأ المكتوب على الشاشة فعلاً
 set -eu
-A=com.filexo.app; mkdir -p shots
-shot() { adb exec-out screencap -p > "shots/$1.png"; }
-alive() { adb shell pidof $A > /dev/null || { echo "app is not running at: $1"; adb logcat -d -b crash | tail -60; exit 1; }; }
-adb install -r app-debug.apk
-adb logcat -c || true
-adb shell am start -W -n $A/.MainActivity; sleep 25; shot 1-home; alive home
+API=$1; A=com.filexo.app; mkdir -p shots
+text() { adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 || true; adb exec-out cat /sdcard/ui.xml 2>/dev/null | grep -oE '(text|content-desc)="[^"]+"' | cut -d'"' -f2 || true; }
+see() { # ينتظر ظهور نص على الشاشة
+  local t=""
+  for _ in $(seq 20); do t=$(text); if grep -qE "$2" <<< "$t"; then echo "OK $1"; adb exec-out screencap -p > "shots/$1.png"; return; fi; sleep 3; done
+  echo "MISSING on screen: $1 ($2)"; echo "$t" | head -40; adb exec-out screencap -p > "shots/$1-failed.png"; adb logcat -d | grep -E "FATAL|AndroidRuntime: |CONSOLE" | tail -40; exit 1
+}
+adb install -r app-debug.apk; adb logcat -c || true
+adb shell am start -W -n $A/.MainActivity
+adb shell dumpsys package com.google.android.webview | grep -m1 versionName || true
+if [ "$API" -le 30 ]; then see old-engine "out of date"; exit 0; fi
+see home "FILEXO"
 printf '%%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 400]>>endobj\ntrailer<</Root 1 0 R>>\n' > lecture.pdf
 adb push lecture.pdf /sdcard/Download/lecture.pdf
-adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/lecture.pdf || true
-sleep 5
+adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/lecture.pdf > /dev/null || true
+sleep 6
 ID=$(adb shell content query --uri content://media/external/file --projection _id:_display_name | tr -d '\r' | grep lecture | sed -E 's/.*_id=([0-9]+).*/\1/' | tail -1)
-echo "file id: $ID"; test -n "$ID"
-adb shell am start -W -n $A/.MainActivity -a android.intent.action.SEND -t application/pdf --eu android.intent.extra.STREAM "content://media/external/file/$ID" --grant-read-uri-permission; sleep 10; shot 2-shared; alive shared
-adb shell input keyevent BACK; sleep 4; shot 3-back; alive back
-adb logcat -d | grep -iE "chromium.*(error|CONSOLE)|AndroidRuntime" | tail -20 || true
+test -n "$ID"
+send() { adb shell am start -W -n $A/.MainActivity -a "android.intent.action.$1" -t application/pdf $2 --grant-read-uri-permission > /dev/null; }
+send SEND "--eu android.intent.extra.STREAM content://media/external/file/$ID"; see shared-while-open "lecture\.pdf"
+adb shell input keyevent BACK; see back "FILEXO"
+adb shell am force-stop $A; send VIEW "-d content://media/external/file/$ID"; see opened-cold "lecture\.pdf"
