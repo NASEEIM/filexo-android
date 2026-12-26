@@ -6,7 +6,7 @@ text() { adb shell rm -f /sdcard/ui.xml; adb shell uiautomator dump /sdcard/ui.x
 see() { # ينتظر ظهور نص على الشاشة
   local t=""
   for _ in $(seq 20); do t=$(text); if grep -qE "$2" <<< "$t"; then echo "OK $1"; adb exec-out screencap -p > "shots/$1.png"; return; fi; sleep 3; done
-  echo "MISSING on screen: $1 ($2)"; echo "$t" | head -40; adb exec-out screencap -p > "shots/$1-failed.png"; adb logcat -d | grep -E "FATAL|E AndroidRuntime|FILEXO|filexo" | grep -vE "chromium|ResourcesManager" | tail -45 | cut -c1-260; exit 1
+  echo "MISSING on screen: $1 ($2)"; echo "$t" | head -40; adb exec-out screencap -p > "shots/$1-failed.png"; adb logcat -d | grep -E "FATAL|E AndroidRuntime|FILEXO|filexo|ActivityTaskManager|lowmemorykiller|libc *:" | grep -vE "chromium|ResourcesManager" | tail -45 | cut -c1-260; exit 1
 }
 [ "$API" -lt 36 ] || { adb shell svc wifi disable; adb shell svc data enable; sleep 8; } # واي فاي المحاكي لا يعمل هنا
 adb install -r app-debug.apk; adb logcat -c || true
@@ -26,7 +26,7 @@ adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:
 sleep 6
 ID=$(adb shell content query --uri content://media/external/file --projection _id:_display_name | tr -d '\r' | grep lecture | sed -E 's/.*_id=([0-9]+).*/\1/' | tail -1)
 test -n "$ID"
-send() { adb shell am start -W -n $A/.MainActivity -a "android.intent.action.$1" -t application/pdf $2 --grant-read-uri-permission > /dev/null; }
+send() { adb shell am start -W -n $A/.MainActivity -a "android.intent.action.$1" -t application/pdf $2 --grant-read-uri-permission | grep -vE "^$" | tail -6; }
 U=content://media/external/file/$ID
 send VIEW "-d $U"; see opened-while-running "lecture\.pdf"
 adb shell input keyevent BACK; sleep 2 # يرجع للتطبيق الذي جاء منه الملف
