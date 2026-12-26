@@ -10,6 +10,8 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.media.AudioAttributes
+import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -21,6 +23,7 @@ import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.speech.tts.Voice
 import android.util.Log
 import android.view.WindowInsets
 import android.webkit.CookieManager
@@ -40,6 +43,8 @@ import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.util.Locale
@@ -77,6 +82,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        volumeControlStream = AudioManager.STREAM_MUSIC // أزرار الصوت تتحكم بصوت القراءة لا الرنين
         File(cacheDir, "camera").deleteRecursively()
         frame = FrameLayout(this).apply { setBackgroundColor(Color.parseColor("#F7F9FD")) }
         setContentView(frame)
@@ -206,47 +212,105 @@ class MainActivity : Activity() {
         }
     }
 
-    /** صوت الجوال للقراءة: المتصفح داخل التطبيقات لا يملك صوتاً */
+    /** صوت الجوال للقراءة: المتصفح داخل التطبيقات لا يملك صوتاً. الجمل تُصف في محرك الصوت مسبقاً، فلا ينقطع الكلام بينها */
     private val voice = object {
         private var tts: TextToSpeech? = null
-        private var ready: Boolean? = null
-        private var next: (() -> Unit)? = null
+        @Volatile private var ready: Boolean? = null
+        private val next = mutableListOf<() -> Unit>()
+        private var last = ""
+        private val sound get() = getSystemService(AudioManager::class.java)
+        private var focus = false
+        private val onFocus = AudioManager.OnAudioFocusChangeListener { if (it < 0) { quiet(); tell("0", "pause") } } // مكالمة أو مقطع ثانٍ
 
         private fun tell(id: String, state: String) = runOnUiThread {
             if (!isDestroyed && Regex("[0-9.eE-]{1,40}").matches(id)) web.evaluateJavascript("dispatchEvent(new CustomEvent('fet-voice',{detail:{id:'$id',state:'$state'}}))", null)
         }
 
-        private fun read(id: String, text: String, lang: String, rate: Float) {
-            val t = tts
-            if (ready != true || t == null || t.setLanguage(Locale.forLanguageTag(lang)) < TextToSpeech.LANG_AVAILABLE) return tell(id, "none")
-            t.setSpeechRate(rate.coerceIn(0.5f, 2f))
-            if (t.speak(text.take(1000), TextToSpeech.QUEUE_FLUSH, null, id) != TextToSpeech.SUCCESS) tell(id, "error")
-        }
-
-        @JavascriptInterface
-        fun speak(id: String, text: String, lang: String, rate: Float) = runOnUiThread {
-            if (isDestroyed) return@runOnUiThread
-            if (tts != null && ready != null) return@runOnUiThread read(id, text, lang, rate)
-            next = { read(id, text, lang, rate) }
+        private fun whenReady(go: () -> Unit) {
+            if (tts != null && ready != null) return go()
+            next += go
             if (tts == null) tts = TextToSpeech(this@MainActivity) { status ->
                 runOnUiThread {
                     ready = status == TextToSpeech.SUCCESS
+                    tts?.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
                     tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                        override fun onStart(id: String) {}
-                        override fun onDone(id: String) { tell(id, "done") }
+                        override fun onStart(id: String) { tell(id, "start") }
+                        override fun onDone(id: String) { tell(id, "done"); if (id == last) runOnUiThread { release() } }
                         @Deprecated("Deprecated in Java")
                         override fun onError(id: String) { tell(id, "error") }
                     })
-                    next?.invoke()
-                    next = null
+                    next.toList().also { next.clear() }.forEach { it() }
                 }
             }
         }
 
-        @JavascriptInterface
-        fun stop() = runOnUiThread { next = null; tts?.stop() }
+        private fun fits(v: Voice, lang: String) = v.locale.isO3Language == Locale.forLanguageTag(lang).isO3Language
+        private fun here(v: Voice) = v.features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) != true
+        private fun all(lang: String): List<Voice> = try {
+            (tts?.voices ?: emptySet()).filter { fits(it, lang) && here(it) }
+                .sortedWith(compareBy({ it.isNetworkConnectionRequired }, { it.locale.country != Locale.forLanguageTag(lang).country }, { -it.quality }, { it.name }))
+        } catch (e: Exception) { emptyList() } // بعض محركات الصوت لا تعطي قائمة
 
-        fun close() { tts?.shutdown(); tts = null; ready = null }
+        private fun choose(lang: String, name: String): Boolean {
+            val t = tts ?: return false
+            if (ready != true) return false
+            val list = all(lang)
+            val v = list.find { it.name == name } ?: if (name.isEmpty()) list.firstOrNull { !it.isNetworkConnectionRequired } else null
+            if (v != null && t.setVoice(v) == TextToSpeech.SUCCESS) return true
+            return t.setLanguage(Locale.forLanguageTag(lang)) >= TextToSpeech.LANG_AVAILABLE
+        }
+
+        @Suppress("DEPRECATION")
+        private fun hold() { if (!focus) focus = sound.requestAudioFocus(onFocus, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED }
+
+        @Suppress("DEPRECATION")
+        private fun release() { if (focus) { focus = false; sound.abandonAudioFocus(onFocus) } }
+
+        private fun quiet() { next.clear(); last = ""; tts?.stop(); release() }
+
+        /** يضيف جملة بعد التي قبلها، وgap سكوت قصير قبلها بالملي ثانية */
+        @JavascriptInterface
+        fun queue(id: String, text: String, lang: String, rate: Float, name: String, gap: Int) = runOnUiThread {
+            if (isDestroyed) return@runOnUiThread
+            whenReady {
+                val t = tts
+                if (t == null || !choose(lang, name)) return@whenReady tell(id, "none")
+                hold()
+                last = id
+                t.setSpeechRate(rate.coerceIn(0.5f, 2f))
+                if (gap > 0) t.playSilentUtterance(gap.coerceAtMost(3000).toLong(), TextToSpeech.QUEUE_ADD, "gap")
+                if (t.speak(text.take(3000), TextToSpeech.QUEUE_ADD, null, id) != TextToSpeech.SUCCESS) tell(id, "error")
+            }
+        }
+
+        /** نسخة الموقع القديمة: جملة واحدة في كل مرة */
+        @JavascriptInterface
+        fun speak(id: String, text: String, lang: String, rate: Float) = queue(id, text, lang, rate, "", 0)
+
+        /** أصوات اللغة الموجودة في الجوال. فارغ: المحرك لم يجهز بعد، ويصل حدث voices عندما يجهز */
+        @JavascriptInterface
+        fun voices(lang: String): String {
+            if (ready == null) { runOnUiThread { if (!isDestroyed) whenReady { tell("0", "voices") } }; return "" }
+            return JSONArray(all(lang).take(40).map { JSONObject().put("name", it.name).put("net", it.isNetworkConnectionRequired).put("land", it.locale.country) }).toString()
+        }
+
+        /** صفحة النظام لتنزيل أصوات أكثر */
+        @JavascriptInterface
+        fun more() = runOnUiThread {
+            try { startActivity(Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA)) } catch (e: Exception) { toast(R.string.no_app) }
+        }
+
+        @JavascriptInterface
+        fun volume() = sound.run { getStreamVolume(AudioManager.STREAM_MUSIC) * 100 / getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
+
+        /** بطلب المستخدم فقط: يرفع الصوت إلى أكثر من النصف */
+        @JavascriptInterface
+        fun louder() = runOnUiThread { sound.setStreamVolume(AudioManager.STREAM_MUSIC, sound.getStreamMaxVolume(AudioManager.STREAM_MUSIC) * 2 / 3, AudioManager.FLAG_SHOW_UI) }
+
+        @JavascriptInterface
+        fun stop() = runOnUiThread { quiet() }
+
+        fun close() { quiet(); tts?.shutdown(); tts = null; ready = null }
     }
 
     private fun client() = object : WebViewClient() {
