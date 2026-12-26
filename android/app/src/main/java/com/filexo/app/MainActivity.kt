@@ -10,12 +10,16 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.util.Log
 import android.view.WindowInsets
 import android.webkit.CookieManager
 import android.webkit.RenderProcessGoneDetail
@@ -52,6 +56,14 @@ class MainActivity : Activity() {
 
     private fun ours(u: Uri) = u.scheme == "https" && u.host == BuildConfig.HOST && (u.port == -1 || u.port == 443)
 
+    /** نعيد المحاولة وحدنا أول ما يرجع النت */
+    private var cut = false
+    private val net = object : ConnectivityManager.NetworkCallback() {
+        override fun onCapabilitiesChanged(n: Network, c: NetworkCapabilities) {
+            if (c.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) runOnUiThread { if (cut && !isDestroyed) { cut = false; web.loadUrl(home) } }
+        }
+    }
+
     private val done = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
             val id = i.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1)
@@ -73,6 +85,7 @@ class MainActivity : Activity() {
             override fun shouldInterceptRequest(r: WebResourceRequest) = handOver(r)
         })
         ContextCompat.registerReceiver(this, done, IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE), ContextCompat.RECEIVER_EXPORTED)
+        getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(net)
         make()
         if (state == null || web.restoreState(state) == null) web.loadUrl(home)
         if (state == null) take(intent)
@@ -115,10 +128,15 @@ class MainActivity : Activity() {
 
         override fun shouldInterceptRequest(v: WebView, r: WebResourceRequest) = handOver(r)
 
-        override fun onPageFinished(v: WebView, url: String) = tell()
+        override fun onPageFinished(v: WebView, url: String) {
+            if (ours(Uri.parse(url)) && v.title != null && v.title != OFF) cut = false
+            tell()
+        }
 
         override fun onReceivedError(v: WebView, r: WebResourceRequest, e: WebResourceError) {
-            if (r.isForMainFrame) v.loadDataWithBaseURL(null, offline(), "text/html", "utf-8", null)
+            if (!r.isForMainFrame) return
+            cut = true
+            v.loadDataWithBaseURL(null, offline(), "text/html", "utf-8", null)
         }
 
         /** إذا أوقف النظام محرك العرض لقلة الذاكرة نفتح صفحة جديدة بدل إغلاق التطبيق */
@@ -206,6 +224,7 @@ class MainActivity : Activity() {
             val head = mapOf("x-name" to Uri.encode(nameOf(u)), "cache-control" to "no-store", "x-content-type-options" to "nosniff")
             WebResourceResponse("application/octet-stream", null, 200, "OK", head, data)
         } catch (e: Exception) { // ملف حُذف أو انتهى الإذن
+            Log.w("FILEXO", "shared file not readable: ${e.javaClass.simpleName}")
             missing()
         }
     }
@@ -259,7 +278,7 @@ class MainActivity : Activity() {
 
     private fun toast(s: Int) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
 
-    private fun offline() = "<meta name=viewport content='width=device-width'><body dir=auto style='font:18px sans-serif;text-align:center;padding:35% 20px;background:#F7F9FD;color:#17213D'>" +
+    private fun offline() = "<title>$OFF</title><meta name=viewport content='width=device-width'><body dir=auto style='font:18px sans-serif;text-align:center;padding:35% 20px;background:#F7F9FD;color:#17213D'>" +
         "<p>${getString(R.string.offline)}</p><p><a style='display:inline-block;background:#7A3CF0;color:#fff;padding:14px 30px;border-radius:14px;text-decoration:none' href='$home'>${getString(R.string.retry)}</a></p>"
 
     override fun onRequestPermissionsResult(code: Int, p: Array<out String>, g: IntArray) {
@@ -302,11 +321,13 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         unregisterReceiver(done)
+        getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(net)
         web.destroy()
         super.onDestroy()
     }
 
     private companion object {
+        const val OFF = "FILEXO offline"
         const val PICK = 1
         const val SAVE = 2
         const val SHOOT = 3

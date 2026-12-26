@@ -6,7 +6,7 @@ text() { adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 || true; adb
 see() { # ينتظر ظهور نص على الشاشة
   local t=""
   for _ in $(seq 20); do t=$(text); if grep -qE "$2" <<< "$t"; then echo "OK $1"; adb exec-out screencap -p > "shots/$1.png"; return; fi; sleep 3; done
-  echo "MISSING on screen: $1 ($2)"; echo "$t" | head -40; adb exec-out screencap -p > "shots/$1-failed.png"; adb logcat -d | grep -E "FATAL|AndroidRuntime: |CONSOLE" | tail -40; exit 1
+  echo "MISSING on screen: $1 ($2)"; echo "$t" | head -40; adb exec-out screencap -p > "shots/$1-failed.png"; adb logcat -d | grep -E "FATAL|E AndroidRuntime|CONSOLE|FILEXO" | tail -40; exit 1
 }
 adb install -r app-debug.apk; adb logcat -c || true
 adb shell am start -W -n $A/.MainActivity
@@ -20,6 +20,14 @@ sleep 6
 ID=$(adb shell content query --uri content://media/external/file --projection _id:_display_name | tr -d '\r' | grep lecture | sed -E 's/.*_id=([0-9]+).*/\1/' | tail -1)
 test -n "$ID"
 send() { adb shell am start -W -n $A/.MainActivity -a "android.intent.action.$1" -t application/pdf $2 --grant-read-uri-permission > /dev/null; }
-send SEND "--eu android.intent.extra.STREAM content://media/external/file/$ID"; see shared-while-open "lecture\.pdf"
+U=content://media/external/file/$ID
+send VIEW "-d $U"; see opened-while-running "lecture\.pdf"
 adb shell input keyevent BACK; see back "FILEXO"
-adb shell am force-stop $A; send VIEW "-d content://media/external/file/$ID"; see opened-cold "lecture\.pdf"
+adb shell am force-stop $A; send VIEW "-d $U"; see opened-cold "lecture\.pdf"
+# «am» لا يمرر إذن القراءة مع المشاركة كما تفعل التطبيقات، فنتأكد من وصولها فقط
+adb shell am force-stop $A; send SEND "--eu android.intent.extra.STREAM $U"; see share-arrives "We got your file"
+adb logcat -d -s FILEXO:W | tail -5
+# ينقطع النت ثم يرجع وحده
+adb shell am force-stop $A; adb shell cmd connectivity airplane-mode enable; sleep 5
+adb shell pm clear $A > /dev/null; adb shell am start -W -n $A/.MainActivity > /dev/null; see offline "No internet"
+adb shell cmd connectivity airplane-mode disable; see online-again "Sign in|Tools|Home"
