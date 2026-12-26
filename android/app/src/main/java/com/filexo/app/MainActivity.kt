@@ -1,0 +1,312 @@
+package com.filexo.app
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.app.DownloadManager
+import android.content.ActivityNotFoundException
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Environment
+import android.provider.MediaStore
+import android.provider.OpenableColumns
+import android.view.WindowInsets
+import android.webkit.CookieManager
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.ServiceWorkerClient
+import android.webkit.ServiceWorkerController
+import android.webkit.URLUtil
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import android.widget.Toast
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.util.UUID
+
+/** غلاف خفيف يفتح موقعنا فقط. أي رابط آخر يفتح في المتصفح. */
+class MainActivity : Activity() {
+    private lateinit var web: WebView
+    private lateinit var frame: FrameLayout
+    private var picking: ValueCallback<Array<Uri>>? = null
+    private var photo: Uri? = null
+    private var waiting: Triple<String, String, String>? = null
+    private val saving = mutableSetOf<Long>()
+    private val home = "https://${BuildConfig.HOST}/"
+
+    /** ملفات جاءت من «مشاركة» أو «فتح بواسطة». لا تُقرأ إلا بهذا الرمز العشوائي من صفحتنا. */
+    @Volatile private var given: Pair<String, List<Uri>>? = null
+
+    private fun ours(u: Uri) = u.scheme == "https" && u.host == BuildConfig.HOST && (u.port == -1 || u.port == 443)
+
+    private val done = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            val id = i.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1)
+            if (saving.remove(id)) finished(id)
+        }
+    }
+
+    override fun onCreate(state: Bundle?) {
+        super.onCreate(state)
+        File(cacheDir, "camera").deleteRecursively()
+        frame = FrameLayout(this).apply { setBackgroundColor(Color.parseColor("#F7F9FD")) }
+        setContentView(frame)
+        if (Build.VERSION.SDK_INT >= 30) frame.setOnApplyWindowInsetsListener { v, i ->
+            val b = i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime() or WindowInsets.Type.displayCutout())
+            v.setPadding(b.left, b.top, b.right, b.bottom)
+            WindowInsets.CONSUMED
+        }
+        ServiceWorkerController.getInstance().setServiceWorkerClient(object : ServiceWorkerClient() {
+            override fun shouldInterceptRequest(r: WebResourceRequest) = handOver(r)
+        })
+        ContextCompat.registerReceiver(this, done, IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE), ContextCompat.RECEIVER_EXPORTED)
+        make()
+        if (state == null || web.restoreState(state) == null) web.loadUrl(home)
+        if (state == null) take(intent)
+    }
+
+    private fun make() {
+        web = WebView(this)
+        frame.addView(web)
+        web.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            allowFileAccess = false
+            allowContentAccess = false
+            setSupportMultipleWindows(false)
+        }
+        CookieManager.getInstance().setAcceptThirdPartyCookies(web, false)
+        web.webViewClient = client()
+        web.webChromeClient = chrome()
+        web.setDownloadListener { url, _, disposition, mime, _ ->
+            if (!ours(Uri.parse(url))) return@setDownloadListener
+            waiting = Triple(url, disposition ?: "", mime ?: "")
+            if (Build.VERSION.SDK_INT <= 28 && checkSelfPermission(STORAGE) != PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(STORAGE), SAVE)
+            else download()
+        }
+    }
+
+    private fun client() = object : WebViewClient() {
+        override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean {
+            if (ours(r.url)) return false
+            if (r.url.scheme in setOf("https", "otpauth", "mailto")) try {
+                startActivity(Intent(Intent.ACTION_VIEW, r.url))
+            } catch (e: ActivityNotFoundException) {
+                toast(R.string.no_app)
+            }
+            return true
+        }
+
+        override fun shouldInterceptRequest(v: WebView, r: WebResourceRequest) = handOver(r)
+
+        override fun onPageFinished(v: WebView, url: String) = tell()
+
+        override fun onReceivedError(v: WebView, r: WebResourceRequest, e: WebResourceError) {
+            if (r.isForMainFrame) v.loadDataWithBaseURL(null, offline(), "text/html", "utf-8", null)
+        }
+
+        /** إذا أوقف النظام محرك العرض لقلة الذاكرة نفتح صفحة جديدة بدل إغلاق التطبيق */
+        @android.annotation.TargetApi(26)
+        override fun onRenderProcessGone(v: WebView, d: RenderProcessGoneDetail): Boolean {
+            val url = v.url?.takeIf { ours(Uri.parse(it)) } ?: home
+            frame.removeView(v)
+            v.destroy()
+            make()
+            web.loadUrl(url)
+            return true
+        }
+    }
+
+    private fun chrome() = object : WebChromeClient() {
+        override fun onShowFileChooser(v: WebView, cb: ValueCallback<Array<Uri>>, p: FileChooserParams): Boolean {
+            picking?.onReceiveValue(null)
+            picking = cb
+            photo = null
+            if (p.isCaptureEnabled && camera()) return true
+            val i = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+                .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, p.mode == FileChooserParams.MODE_OPEN_MULTIPLE)
+            if (p.acceptTypes.isNotEmpty() && p.acceptTypes.all { it.startsWith("image/") }) i.putExtra(Intent.EXTRA_MIME_TYPES, p.acceptTypes)
+            return start(i)
+        }
+    }
+
+    private fun start(i: Intent) = try {
+        startActivityForResult(i, PICK)
+        true
+    } catch (e: ActivityNotFoundException) {
+        picking = null
+        false
+    }
+
+    /** صورة من الكاميرا إلى ملف مؤقت داخل التطبيق، فلا تبقى في معرض الصور */
+    private fun camera(): Boolean {
+        val dir = File(cacheDir, "camera").apply { mkdirs() }
+        val to = FileProvider.getUriForFile(this, "$packageName.camera", File(dir, "${UUID.randomUUID()}.jpg"))
+        val i = Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, to)
+            .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        return try {
+            startActivityForResult(i, SHOOT)
+            photo = to
+            true
+        } catch (e: ActivityNotFoundException) {
+            false
+        }
+    }
+
+    // --- ملفات من تطبيقات أخرى ---
+    override fun onNewIntent(i: Intent) {
+        super.onNewIntent(i)
+        take(i)
+        tell()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun take(i: Intent?) {
+        val got: List<Uri?> = when (i?.action) {
+            Intent.ACTION_VIEW -> listOf(i.data)
+            Intent.ACTION_SEND -> listOf(i.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
+            Intent.ACTION_SEND_MULTIPLE -> i.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM) ?: emptyList()
+            else -> return
+        }
+        // محتوى النظام فقط، ولا نقبل روابط إلى ملفات تطبيقنا نفسه
+        val ok = got.filterNotNull().filter { it.scheme == "content" && it.authority?.substringAfter('@')?.startsWith(packageName) == false }.take(30)
+        if (ok.isNotEmpty()) given = UUID.randomUUID().toString() to ok
+    }
+
+    private fun tell() {
+        val (key, list) = given ?: return
+        if (!ours(Uri.parse(web.url ?: return))) return
+        web.evaluateJavascript("(window.fetNative=['$key',${list.size}],dispatchEvent(new Event('fet-native')))", null)
+    }
+
+    private fun handOver(r: WebResourceRequest): WebResourceResponse? {
+        if (!ours(r.url) || r.url.pathSegments.firstOrNull() != "native-file") return null
+        val part = r.url.pathSegments
+        val now = given
+        val u = if (r.method == "GET" && now != null && part.size == 3 && part[1] == now.first) now.second.getOrNull(part[2].toIntOrNull() ?: -1) else null
+        if (u == null) return missing()
+        return try {
+            val data = contentResolver.openInputStream(u) ?: return missing()
+            val head = mapOf("x-name" to Uri.encode(nameOf(u)), "cache-control" to "no-store", "x-content-type-options" to "nosniff")
+            WebResourceResponse("application/octet-stream", null, 200, "OK", head, data)
+        } catch (e: Exception) { // ملف حُذف أو انتهى الإذن
+            missing()
+        }
+    }
+
+    private fun missing() = WebResourceResponse("text/plain", "utf-8", 404, "Not Found", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+
+    private fun nameOf(u: Uri): String {
+        val name = try {
+            contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+        } catch (e: Exception) {
+            null
+        } ?: "file"
+        if (name.substringAfterLast('.', "").length in 2..4) return name
+        val ext = android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(contentResolver.getType(u)) ?: return name
+        return "$name.$ext"
+    }
+
+    // --- التنزيل ---
+    private fun download() {
+        val (url, disposition, mime) = waiting ?: return
+        waiting = null
+        val name = Regex("filename\\*=UTF-8''([^;]+)", RegexOption.IGNORE_CASE).find(disposition)?.let { Uri.decode(it.groupValues[1]) } ?: URLUtil.guessFileName(url, disposition, mime)
+        try {
+            val req = DownloadManager.Request(Uri.parse(url)).setMimeType(mime).setTitle(name)
+                .addRequestHeader("cookie", CookieManager.getInstance().getCookie(url) ?: "")
+                .addRequestHeader("user-agent", web.settings.userAgentString)
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name.replace(Regex("[/\\\\:*?\"<>|]"), "_"))
+            saving += getSystemService(DownloadManager::class.java).enqueue(req)
+            toast(R.string.saving)
+        } catch (e: Exception) { // مدير التنزيل موقوف في الجوال
+            toast(R.string.save_failed)
+        }
+    }
+
+    private fun finished(id: Long) {
+        val dm = getSystemService(DownloadManager::class.java)
+        val uri = dm.getUriForDownloadedFile(id) ?: return toast(R.string.save_failed)
+        if (isFinishing || isDestroyed) return
+        val mime = dm.getMimeTypeForDownloadedFile(id) ?: "*/*"
+        fun go(i: Intent) = try {
+            startActivity(Intent.createChooser(i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), null))
+        } catch (e: ActivityNotFoundException) {
+            toast(R.string.no_app)
+        }
+        AlertDialog.Builder(this).setTitle(R.string.saved).setMessage(nameOf(uri))
+            .setPositiveButton(R.string.open) { _, _ -> go(Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime)) }
+            .setNeutralButton(R.string.share) { _, _ -> go(Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri)) }
+            .setNegativeButton(R.string.close, null).show()
+    }
+
+    private fun toast(s: Int) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
+
+    private fun offline() = "<meta name=viewport content='width=device-width'><body dir=auto style='font:18px sans-serif;text-align:center;padding:35% 20px;background:#F7F9FD;color:#17213D'>" +
+        "<p>${getString(R.string.offline)}</p><p><a style='display:inline-block;background:#7A3CF0;color:#fff;padding:14px 30px;border-radius:14px;text-decoration:none' href='$home'>${getString(R.string.retry)}</a></p>"
+
+    override fun onRequestPermissionsResult(code: Int, p: Array<out String>, g: IntArray) {
+        if (code != SAVE) return
+        if (g.firstOrNull() == PackageManager.PERMISSION_GRANTED) return download()
+        waiting = null
+        toast(R.string.need_storage)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(code: Int, result: Int, data: Intent?) {
+        if (code != PICK && code != SHOOT) return
+        val clip = data?.clipData
+        val got = when {
+            result != RESULT_OK -> null
+            code == SHOOT -> photo?.let { arrayOf(it) }
+            clip != null -> Array(clip.itemCount) { clip.getItemAt(it).uri }
+            else -> data?.data?.let { arrayOf(it) }
+        }
+        // لا نقبل إلا ملفات اختارها المستخدم عبر النظام
+        picking?.onReceiveValue(got?.filter { it.scheme == "content" }?.toTypedArray())
+        picking = null
+        photo = null
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (web.canGoBack()) web.goBack() else super.onBackPressed()
+    }
+
+    override fun onSaveInstanceState(out: Bundle) {
+        super.onSaveInstanceState(out)
+        web.saveState(out)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        CookieManager.getInstance().flush()
+    }
+
+    override fun onDestroy() {
+        unregisterReceiver(done)
+        web.destroy()
+        super.onDestroy()
+    }
+
+    private companion object {
+        const val PICK = 1
+        const val SAVE = 2
+        const val SHOOT = 3
+        const val STORAGE = "android.permission.WRITE_EXTERNAL_STORAGE"
+    }
+}

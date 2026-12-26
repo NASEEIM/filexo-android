@@ -1,0 +1,12 @@
+© 2026 مطوّر FILEXO (محرر ومترجم الملفات). جميع الحقوق محفوظة.
+
+هذا المشروع خاص. لا يُسمح بنسخ الكود أو التصميم أو الشعار أو النصوص أو القوالب، ولا تعديلها أو
+نشرها أو توزيعها أو بيعها أو بناء عمل مشتق منها، كلياً أو جزئياً، بدون إذن مكتوب من صاحب المشروع.
+
+All rights reserved. This is a private project. No permission is granted to copy, modify, publish,
+distribute, sell or create derivative works from its code, design, logo, texts or templates, in whole
+or in part, without prior written permission from the owner.
+
+المكونات التالية من أصحابها وتخضع لرخصها / Third-party components keep their own licences:
+- IBM Plex Sans Arabic: SIL Open Font License 1.1 (web/fonts/OFL.txt)
+- مكتبات بايثون في server/requirements.txt، وLibreOffice وTesseract وPoppler وlibarchive في صورة الحاوية.

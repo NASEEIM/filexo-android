@@ -1,0 +1,74 @@
+name: Build APK
+on:
+  workflow_dispatch:
+    inputs:
+      host: { description: "Site host", required: true, default: "file-editor-translator-production.up.railway.app" }
+  push:
+    branches: [main]
+    paths: ["android/**", ".github/workflows/android.yml"]
+permissions:
+  contents: read
+env:
+  HOST: ${{ inputs.host || 'file-editor-translator-production.up.railway.app' }}
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.13" }
+      - name: Test build
+        run: cd android && gradle --no-daemon assembleDebug "-PsiteHost=$HOST" "-Pbuild=$GITHUB_RUN_NUMBER"
+      - uses: actions/upload-artifact@v4
+        with: { name: test-build, path: android/app/build/outputs/apk/debug/app-debug.apk, retention-days: 3 }
+      # المفتاح من أسرار GitHub فقط. بدونه نبني نسخة الفحص ولا ننشر شيئاً
+      - name: Build and sign
+        id: sign
+        env:
+          SIGN_B64: ${{ secrets.SIGN_KEYSTORE }}
+          SIGN_PASS: ${{ secrets.SIGN_PASS }}
+        run: |
+          set -eu
+          if [ -z "$SIGN_B64" ]; then echo "::notice::No signing key yet, test build only"; exit 0; fi
+          umask 077
+          export SIGN_FILE="$RUNNER_TEMP/app.p12"
+          trap 'rm -f "$SIGN_FILE"' EXIT
+          printf %s "$SIGN_B64" | base64 -di > "$SIGN_FILE"
+          cd android
+          gradle --no-daemon assembleRelease bundleRelease "-PsiteHost=$HOST" "-Pbuild=$GITHUB_RUN_NUMBER"
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/out/FILEXO.apk"
+          cp app/build/outputs/bundle/release/app-release.aab "$GITHUB_WORKSPACE/out/FILEXO.aab"
+          echo "ok=1" >> "$GITHUB_OUTPUT"
+      - if: steps.sign.outputs.ok
+        uses: actions/upload-artifact@v4
+        with: { name: FILEXO, path: out/, retention-days: 14 }
+  # يفتح التطبيق في جوال تجريبي، ويرسل له ملفاً مثل واتساب، ويصور الشاشات
+  phone:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: { api: [26, 34] }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@v4
+        with: { name: test-build, path: . }
+      - run: echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: bash android/phone-test.sh
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "phone-${{ matrix.api }}", path: shots/, retention-days: 3 }

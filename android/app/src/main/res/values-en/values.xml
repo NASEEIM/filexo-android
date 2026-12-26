@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="no_app">No app can open this link</string>
+    <string name="saving">Saving to your Downloads folder</string>
+    <string name="saved">File saved</string>
+    <string name="save_failed">The download did not finish. Try again</string>
+    <string name="need_storage">Allow storage so the file can be saved</string>
+    <string name="open">Open</string>
+    <string name="share">Share</string>
+    <string name="close">Close</string>
+    <string name="offline">No internet connection</string>
+    <string name="retry">Try again</string>
+</resources>
