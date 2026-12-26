@@ -3,6 +3,7 @@
     <string name="app_name" translatable="false">FILEXO</string>
     <string name="no_app">لا يوجد تطبيق يفتح هذا الرابط</string>
     <string name="saving">جارٍ التنزيل إلى مجلد التنزيلات</string>
+    <string name="updating">ننزّل التحديث، ثم يسألك الجوال عن التثبيت</string>
     <string name="saved">نزل الملف</string>
     <string name="save_failed">لم يكتمل التنزيل، حاول مرة أخرى</string>
     <string name="need_storage">اسمح بالتخزين حتى ننزّل الملف</string>

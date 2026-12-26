@@ -23,9 +23,14 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: "8.13" }
       - name: Test build
-        run: cd android && gradle --no-daemon assembleDebug "-PsiteHost=$HOST" "-Pbuild=$GITHUB_RUN_NUMBER"
+        run: |
+          cd android
+          gradle --no-daemon assembleDebug "-PsiteHost=$HOST" -Pbuild=2 # نسخة قديمة، لفحص التحديث من داخل التطبيق
+          cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/old.apk"
+          gradle --no-daemon assembleDebug "-PsiteHost=$HOST" "-Pbuild=$GITHUB_RUN_NUMBER"
+          cp "$RUNNER_TEMP/old.apk" app/build/outputs/apk/debug/old.apk
       - uses: actions/upload-artifact@v4
-        with: { name: test-build, path: android/app/build/outputs/apk/debug/app-debug.apk, retention-days: 3 }
+        with: { name: test-build, path: android/app/build/outputs/apk/debug/*.apk, retention-days: 3 }
       # المفتاح من أسرار GitHub فقط. بدونه نبني نسخة الفحص ولا ننشر شيئاً
       - name: Build and sign
         id: sign

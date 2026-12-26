@@ -71,7 +71,7 @@ class MainActivity : Activity() {
     private val done = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
             val id = i.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1)
-            if (saving.remove(id)) finished(id)
+            if (id == update) install(id) else if (saving.remove(id)) finished(id)
         }
     }
 
@@ -111,6 +111,7 @@ class MainActivity : Activity() {
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, false)
         // لا تفتح هذه النافذة إلا موقعنا، فلا يصل هذا الجسر لغيره
         web.addJavascriptInterface(voice, "FilexoVoice")
+        web.addJavascriptInterface(updater, "FilexoApp")
         web.webViewClient = client()
         web.webChromeClient = chrome()
         web.setDownloadListener { url, _, disposition, mime, _ ->
@@ -118,6 +119,50 @@ class MainActivity : Activity() {
             waiting = Triple(url, disposition ?: "", mime ?: "")
             if (Build.VERSION.SDK_INT <= 28 && checkSelfPermission(STORAGE) != PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(STORAGE), SAVE)
             else download()
+        }
+    }
+
+    // --- تحديث التطبيق نفسه ---
+    private var update = -1L
+    private val updateFile get() = File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "FILEXO-update.apk")
+    private val updater = object {
+        @JavascriptInterface
+        fun version() = BuildConfig.VERSION_CODE
+
+        /** الرابط ثابت هنا ولا يأتي من الصفحة */
+        @JavascriptInterface
+        fun update() = runOnUiThread { if (!isDestroyed && update == -1L) getUpdate() }
+    }
+
+    private fun getUpdate() = try {
+        updateFile.delete()
+        val req = DownloadManager.Request(Uri.parse(home + "apk")).setTitle("FILEXO")
+            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE).setDestinationUri(Uri.fromFile(updateFile))
+        update = getSystemService(DownloadManager::class.java).enqueue(req)
+        toast(R.string.updating)
+    } catch (e: Exception) {
+        updateState("fail")
+    }
+
+    private fun updateState(s: String) {
+        update = -1L
+        if (!isDestroyed) web.evaluateJavascript("dispatchEvent(new CustomEvent('fet-app',{detail:'$s'}))", null)
+    }
+
+    /** النظام نفسه يرفض أي ملف ليس بتوقيعنا، ونحن نتأكد قبله أنه تطبيقنا وأحدث من الموجود */
+    @Suppress("DEPRECATION")
+    private fun install(id: Long) {
+        val uri = getSystemService(DownloadManager::class.java).getUriForDownloadedFile(id)
+        val got = packageManager.getPackageArchiveInfo(updateFile.path, 0)
+        if (uri == null || got == null || got.packageName != packageName || got.versionCode <= BuildConfig.VERSION_CODE) {
+            toast(R.string.save_failed)
+            return updateState("fail")
+        }
+        updateState("ready")
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: ActivityNotFoundException) {
+            toast(R.string.no_app)
         }
     }
 

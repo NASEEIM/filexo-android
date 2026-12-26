@@ -40,3 +40,7 @@ adb logcat -d -s FILEXO:W | tail -5
 adb shell am force-stop $A; adb shell cmd connectivity airplane-mode enable; sleep 5
 adb shell pm clear $A > /dev/null; sleep 5; adb shell am start -W -n $A/.MainActivity > /dev/null; see offline "No internet"
 adb shell cmd connectivity airplane-mode disable; see online-again "^Tools$"
+# نسخة قديمة تعرف أن هناك أحدث منها، وتنزلها، ويطلب النظام التثبيت
+adb uninstall $A > /dev/null; adb install old.apk; adb shell am start -W -n $A/.MainActivity > /dev/null
+see update-notice "New app version"; tap "Update now"
+see update-install "unknown apps|allowed to install|Do you want to (update|install)|update this app"
