@@ -13,7 +13,13 @@ adb install -r app-debug.apk; adb logcat -c || true
 adb shell am start -W -n $A/.MainActivity
 adb shell dumpsys package com.google.android.webview | grep -m1 versionName || true
 if [ "$API" -le 30 ]; then see old-engine "out of date"; exit 0; fi
+tap() { local b; adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; b=$(adb exec-out cat /sdcard/ui.xml | grep -oE "(text|content-desc)=\"$1\"[^>]*bounds=\"[^\"]+\"" | tail -1 | grep -oE '[0-9]+' | tail -4 | tr '\n' ' '); set -- $b; adb shell input tap $((($1+$3)/2)) $((($2+$4)/2)); }
+if [ "$API" -ge 36 ]; then
+  sleep 15; adb shell ping -c1 -W3 8.8.8.8 | tail -2 || true; adb shell ping -c1 -W3 github.com | head -2 || true
+  adb shell dumpsys connectivity | grep -E "NetworkAgentInfo|Active default" | cut -c1-220 | head -5; adb logcat -d -s FILEXO:W | tail -3
+fi
 see home "^Tools$"
+tap Tools; see tools-screen "Compress|Merge"; adb shell input keyevent BACK; see back-inside "^Tools$"
 printf '%%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 400]>>endobj\ntrailer<</Root 1 0 R>>\n' > lecture.pdf
 adb push lecture.pdf /sdcard/Download/lecture.pdf
 adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/lecture.pdf > /dev/null || true
@@ -23,7 +29,7 @@ test -n "$ID"
 send() { adb shell am start -W -n $A/.MainActivity -a "android.intent.action.$1" -t application/pdf $2 --grant-read-uri-permission > /dev/null; }
 U=content://media/external/file/$ID
 send VIEW "-d $U"; see opened-while-running "lecture\.pdf"
-adb shell input keyevent BACK; see back "^Tools$"
+adb shell input keyevent BACK; sleep 2 # يرجع للتطبيق الذي جاء منه الملف
 adb shell am force-stop $A; send VIEW "-d $U"; see opened-cold "lecture\.pdf"
 # «am» لا يمرر إذن القراءة مع المشاركة كما تفعل التطبيقات، فنتأكد من وصولها فقط
 adb shell am force-stop $A; send SEND "--eu android.intent.extra.STREAM $U"; see share-arrives "We got your file"

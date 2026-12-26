@@ -136,6 +136,7 @@ class MainActivity : Activity() {
         override fun onReceivedError(v: WebView, r: WebResourceRequest, e: WebResourceError) {
             if (!r.isForMainFrame) return
             cut = true
+            Log.w("FILEXO", "page did not load: ${e.errorCode} ${e.description}")
             v.loadDataWithBaseURL(null, offline(), "text/html", "utf-8", null)
         }
 
