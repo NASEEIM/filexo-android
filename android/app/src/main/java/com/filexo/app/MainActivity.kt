@@ -128,8 +128,11 @@ class MainActivity : Activity() {
 
         override fun shouldInterceptRequest(v: WebView, r: WebResourceRequest) = handOver(r)
 
+        override fun onPageStarted(v: WebView, url: String, icon: android.graphics.Bitmap?) {
+            if (ours(Uri.parse(url))) cut = false
+        }
+
         override fun onPageFinished(v: WebView, url: String) {
-            if (ours(Uri.parse(url)) && v.title != null && v.title != OFF) cut = false
             tell()
         }
 
@@ -279,7 +282,7 @@ class MainActivity : Activity() {
 
     private fun toast(s: Int) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
 
-    private fun offline() = "<title>$OFF</title><meta name=viewport content='width=device-width'><body dir=auto style='font:18px sans-serif;text-align:center;padding:35% 20px;background:#F7F9FD;color:#17213D'>" +
+    private fun offline() = "<title>FILEXO</title><meta name=viewport content='width=device-width'><body dir=auto style='font:18px sans-serif;text-align:center;padding:35% 20px;background:#F7F9FD;color:#17213D'>" +
         "<p>${getString(R.string.offline)}</p><p><a style='display:inline-block;background:#7A3CF0;color:#fff;padding:14px 30px;border-radius:14px;text-decoration:none' href='$home'>${getString(R.string.retry)}</a></p>"
 
     override fun onRequestPermissionsResult(code: Int, p: Array<out String>, g: IntArray) {
@@ -328,7 +331,6 @@ class MainActivity : Activity() {
     }
 
     private companion object {
-        const val OFF = "FILEXO offline"
         const val PICK = 1
         const val SAVE = 2
         const val SHOOT = 3

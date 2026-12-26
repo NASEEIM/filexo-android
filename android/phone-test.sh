@@ -2,11 +2,11 @@
 # فحص على جوال تجريبي: الفتح، ومشاركة ملف من تطبيق آخر، وزر الرجوع. يقرأ المكتوب على الشاشة فعلاً
 set -eu
 API=$1; A=com.filexo.app; mkdir -p shots
-text() { adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 || true; adb exec-out cat /sdcard/ui.xml 2>/dev/null | grep -oE '(text|content-desc)="[^"]+"' | cut -d'"' -f2 || true; }
+text() { adb shell rm -f /sdcard/ui.xml; adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 || true; adb exec-out cat /sdcard/ui.xml 2>/dev/null | grep -oE '(text|content-desc)="[^"]+"' | cut -d'"' -f2 || true; }
 see() { # ينتظر ظهور نص على الشاشة
   local t=""
   for _ in $(seq 20); do t=$(text); if grep -qE "$2" <<< "$t"; then echo "OK $1"; adb exec-out screencap -p > "shots/$1.png"; return; fi; sleep 3; done
-  echo "MISSING on screen: $1 ($2)"; echo "$t" | head -40; adb exec-out screencap -p > "shots/$1-failed.png"; adb logcat -d | grep -E "FATAL|E AndroidRuntime|CONSOLE|FILEXO" | tail -40; exit 1
+  echo "MISSING on screen: $1 ($2)"; echo "$t" | head -40; adb exec-out screencap -p > "shots/$1-failed.png"; adb logcat -d | grep -E "FATAL|E AndroidRuntime|FILEXO|filexo" | grep -vE "chromium|ResourcesManager" | tail -45 | cut -c1-260; exit 1
 }
 [ "$API" -lt 36 ] || { adb shell svc wifi disable; adb shell svc data enable; sleep 8; } # واي فاي المحاكي لا يعمل هنا
 adb install -r app-debug.apk; adb logcat -c || true
