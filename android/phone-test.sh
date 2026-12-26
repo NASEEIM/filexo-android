@@ -9,6 +9,8 @@ see() { # ينتظر ظهور نص على الشاشة
   echo "MISSING on screen: $1 ($2)"; echo "$t" | head -40; adb exec-out screencap -p > "shots/$1-failed.png"; adb logcat -d | grep -E "FATAL|E AndroidRuntime|FILEXO|filexo|ActivityTaskManager|lowmemorykiller|libc *:" | grep -vE "chromium|ResourcesManager" | tail -45 | cut -c1-260; exit 1
 }
 [ "$API" -lt 36 ] || { adb shell svc wifi disable; adb shell svc data enable; sleep 8; } # واي فاي المحاكي لا يعمل هنا
+# بعد الإقلاع تعيد خدمات قوقل تشغيل نفسها، ويقفل النظام معها أي تطبيق مفتوح. ننتظر حتى تثبت
+last=""; same=0; for _ in $(seq 40); do now=$(adb shell pidof com.google.android.gms.persistent || true); if [ -n "$now" ] && [ "$now" = "$last" ]; then same=$((same+1)); else same=0; fi; last=$now; [ $same -ge 12 ] && break; sleep 5; done; echo "phone settled"
 adb install -r app-debug.apk; adb logcat -c || true
 adb shell am start -W -n $A/.MainActivity
 adb shell dumpsys package com.google.android.webview | grep -m1 versionName || true
