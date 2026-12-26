@@ -5,7 +5,7 @@ A=com.filexo.app; mkdir -p shots
 shot() { adb exec-out screencap -p > "shots/$1.png"; }
 alive() { adb shell pidof $A > /dev/null || { echo "app is not running at: $1"; adb logcat -d -b crash | tail -60; exit 1; }; }
 adb install -r app-debug.apk
-adb logcat -c
+adb logcat -c || true
 adb shell am start -W -n $A/.MainActivity; sleep 25; shot 1-home; alive home
 printf '%%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 400]>>endobj\ntrailer<</Root 1 0 R>>\n' > lecture.pdf
 adb push lecture.pdf /sdcard/Download/lecture.pdf
