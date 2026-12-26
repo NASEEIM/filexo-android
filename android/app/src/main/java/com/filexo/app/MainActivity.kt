@@ -132,6 +132,46 @@ class MainActivity : Activity() {
         /** الرابط ثابت هنا ولا يأتي من الصفحة */
         @JavascriptInterface
         fun update() = runOnUiThread { if (!isDestroyed && update == -1L) getUpdate() }
+
+        /** مشاركة ملف من ملفات المستخدم في موقعنا مباشرة، بدون تنزيله إلى مجلد التنزيلات */
+        @JavascriptInterface
+        fun share(path: String, name: String) {
+            if (!Regex("/api/(out/[A-Za-z0-9_-]{75}/file|files/[0-9a-f]{32}/content)").matches(path)) return
+            runOnUiThread { if (!isDestroyed && !sharing) { sharing = true; toast(R.string.sharing); val c = CookieManager.getInstance().getCookie(home) ?: ""; Thread { fetchAndShare(path, name, c) }.start() } }
+        }
+    }
+
+    private var sharing = false
+
+    private fun fetchAndShare(path: String, name: String, cookie: String) {
+        val dir = File(cacheDir, "share")
+        val got = try {
+            dir.deleteRecursively()
+            dir.mkdirs()
+            val to = File(dir, name.replace(Regex("[/\\\\:*?\"<>|\\p{Cntrl}]"), "_").takeLast(120).trimStart('.').ifEmpty { "file" })
+            val c = java.net.URL(home.dropLast(1) + path).openConnection() as java.net.HttpURLConnection
+            c.instanceFollowRedirects = false
+            c.connectTimeout = 20000
+            c.readTimeout = 60000
+            c.setRequestProperty("cookie", cookie)
+            try {
+                if (c.responseCode != 200) null else { c.inputStream.use { i -> to.outputStream().use { i.copyTo(it) } }; to }
+            } finally {
+                c.disconnect()
+            }
+        } catch (e: java.io.IOException) {
+            null
+        }
+        runOnUiThread {
+            sharing = false
+            if (isDestroyed) return@runOnUiThread
+            if (got == null) return@runOnUiThread toast(R.string.save_failed)
+            val uri = FileProvider.getUriForFile(this, "$packageName.camera", got)
+            val mime = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(got.extension.lowercase()) ?: "application/octet-stream"
+            val i = Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            i.clipData = android.content.ClipData.newRawUri(got.name, uri)
+            startActivity(Intent.createChooser(i, null))
+        }
     }
 
     private fun getUpdate() = try {
