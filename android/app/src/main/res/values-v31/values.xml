@@ -3,6 +3,6 @@
     <style name="App" parent="AppBase">
         <item name="android:windowSplashScreenBackground">@color/ink</item>
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_front</item>
-        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowLightNavigationBar">false</item>
     </style>
 </resources>

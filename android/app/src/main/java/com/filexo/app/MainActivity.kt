@@ -19,9 +19,12 @@ import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.util.Log
 import android.view.WindowInsets
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.ServiceWorkerClient
 import android.webkit.ServiceWorkerController
@@ -39,6 +42,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.util.Locale
 import java.util.UUID
 
 /** غلاف خفيف يفتح موقعنا فقط. أي رابط آخر يفتح في المتصفح. */
@@ -105,6 +109,8 @@ class MainActivity : Activity() {
             setSupportMultipleWindows(false)
         }
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, false)
+        // لا تفتح هذه النافذة إلا موقعنا، فلا يصل هذا الجسر لغيره
+        web.addJavascriptInterface(voice, "FilexoVoice")
         web.webViewClient = client()
         web.webChromeClient = chrome()
         web.setDownloadListener { url, _, disposition, mime, _ ->
@@ -113,6 +119,49 @@ class MainActivity : Activity() {
             if (Build.VERSION.SDK_INT <= 28 && checkSelfPermission(STORAGE) != PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(STORAGE), SAVE)
             else download()
         }
+    }
+
+    /** صوت الجوال للقراءة: المتصفح داخل التطبيقات لا يملك صوتاً */
+    private val voice = object {
+        private var tts: TextToSpeech? = null
+        private var ready: Boolean? = null
+        private var next: (() -> Unit)? = null
+
+        private fun tell(id: String, state: String) = runOnUiThread {
+            if (!isDestroyed && Regex("[0-9.eE-]{1,40}").matches(id)) web.evaluateJavascript("dispatchEvent(new CustomEvent('fet-voice',{detail:{id:'$id',state:'$state'}}))", null)
+        }
+
+        private fun read(id: String, text: String, lang: String, rate: Float) {
+            val t = tts
+            if (ready != true || t == null || t.setLanguage(Locale.forLanguageTag(lang)) < TextToSpeech.LANG_AVAILABLE) return tell(id, "none")
+            t.setSpeechRate(rate.coerceIn(0.5f, 2f))
+            if (t.speak(text.take(1000), TextToSpeech.QUEUE_FLUSH, null, id) != TextToSpeech.SUCCESS) tell(id, "error")
+        }
+
+        @JavascriptInterface
+        fun speak(id: String, text: String, lang: String, rate: Float) = runOnUiThread {
+            if (isDestroyed) return@runOnUiThread
+            if (tts != null && ready != null) return@runOnUiThread read(id, text, lang, rate)
+            next = { read(id, text, lang, rate) }
+            if (tts == null) tts = TextToSpeech(this@MainActivity) { status ->
+                runOnUiThread {
+                    ready = status == TextToSpeech.SUCCESS
+                    tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                        override fun onStart(id: String) {}
+                        override fun onDone(id: String) { tell(id, "done") }
+                        @Deprecated("Deprecated in Java")
+                        override fun onError(id: String) { tell(id, "error") }
+                    })
+                    next?.invoke()
+                    next = null
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun stop() = runOnUiThread { next = null; tts?.stop() }
+
+        fun close() { tts?.shutdown(); tts = null; ready = null }
     }
 
     private fun client() = object : WebViewClient() {
@@ -326,6 +375,7 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         unregisterReceiver(done)
         getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(net)
+        voice.close()
         web.destroy()
         super.onDestroy()
     }
