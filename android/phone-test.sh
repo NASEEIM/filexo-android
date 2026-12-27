@@ -12,6 +12,8 @@ see() { # ينتظر ظهور نص على الشاشة
 # بعد الإقلاع تعيد خدمات قوقل تشغيل نفسها، ويقفل النظام معها أي تطبيق مفتوح. ننتظر حتى تثبت
 last=""; same=0; for _ in $(seq 40); do now=$(adb shell pidof com.google.android.gms.persistent || true); if [ -n "$now" ] && [ "$now" = "$last" ]; then same=$((same+1)); else same=0; fi; last=$now; [ $same -ge 12 ] && break; sleep 5; done; echo "phone settled"
 adb install -r app-debug.apk; adb logcat -c || true
+for k in 1 2 3 4 5 6; do adb shell am start -W -n $A/.MainActivity > /dev/null; sleep 25; echo "try $k pid $(adb shell pidof $A)"; adb uninstall $A > /dev/null; adb install app-debug.apk > /dev/null; done
+adb logcat -d | grep -E "$A" | grep -E "Killing|Force|died|FATAL|exit" | cut -c1-240 | tail -40
 adb shell am start -W -n $A/.MainActivity
 adb shell dumpsys package com.google.android.webview | grep -m1 versionName || true
 if [ "$API" -le 30 ]; then see old-engine "out of date"; exit 0; fi
