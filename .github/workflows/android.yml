@@ -54,6 +54,7 @@ jobs:
           gradle --no-daemon assembleRelease bundleRelease "-PsiteHost=$HOST" "-Pbuild=$GITHUB_RUN_NUMBER"
           "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk
           mkdir -p "$GITHUB_WORKSPACE/out"
+          ls -l app/build/outputs/apk/release/; unzip -lv app/build/outputs/apk/release/app-release.apk | sort -k3 -n -r | head -12; grep -nE "androidx.credentials|identity.googleid" app/build/outputs/mapping/release/configuration.txt | head -30
           cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/out/FILEXO.apk"
           cp app/build/outputs/bundle/release/app-release.aab "$GITHUB_WORKSPACE/out/FILEXO.aab"
           echo "ok=1" >> "$GITHUB_OUTPUT"

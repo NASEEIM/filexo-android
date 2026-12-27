@@ -1,3 +1,2 @@
-# الدخول بحساب Google: المكتبة تجد هذا الصنف بالاسم
--if class androidx.credentials.CredentialManager
--keep class androidx.credentials.playservices.** { *; }
+# الدخول بحساب Google: المكتبة تنشئ هذا الصنف بالاسم
+-keep class androidx.credentials.playservices.CredentialProviderPlayServicesImpl { <init>(android.content.Context); }
