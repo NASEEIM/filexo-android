@@ -46,6 +46,14 @@ import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.credentials.CredentialManager
+import androidx.credentials.CredentialManagerCallback
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.GetCredentialResponse
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.firebase.messaging.FirebaseMessaging
 import org.json.JSONArray
 import org.json.JSONObject
@@ -100,7 +108,7 @@ class MainActivity : Activity() {
         })
         ContextCompat.registerReceiver(this, done, IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE), ContextCompat.RECEIVER_EXPORTED)
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(net)
-        if (Build.VERSION.SDK_INT >= 26) notes.createNotificationChannel(NotificationChannel("ready", getString(R.string.ready_files), NotificationManager.IMPORTANCE_HIGH))
+        if (Build.VERSION.SDK_INT >= 26) makeChannel()
         make()
         if (state == null || web.restoreState(state) == null) web.loadUrl(home)
         if (state == null) take(intent)
@@ -144,6 +152,10 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun update() = runOnUiThread { if (!isDestroyed && update == -1L) getUpdate() }
 
+        /** قائمة حسابات Google في الجوال. nonce رقم لمرة واحدة من سيرفرنا */
+        @JavascriptInterface
+        fun google(nonce: String, client: String) = runOnUiThread { if (!isDestroyed) pickAccount(nonce, client) }
+
         @JavascriptInterface
         fun pushOn() = notesOn()
 
@@ -170,9 +182,45 @@ class MainActivity : Activity() {
         }
     }
 
+    // --- الدخول بحساب Google ---
+    private fun pickAccount(nonce: String, client: String) = try {
+        val ask = GetCredentialRequest.Builder().addCredentialOption(GetSignInWithGoogleOption.Builder(client).setNonce(nonce).build()).build()
+        CredentialManager.create(this).getCredentialAsync(this, ask, null, ContextCompat.getMainExecutor(this), object : CredentialManagerCallback<GetCredentialResponse, GetCredentialException> {
+            override fun onResult(result: GetCredentialResponse) = picked(try {
+                GoogleIdTokenCredential.createFrom(result.credential.data).idToken
+            } catch (e: Exception) {
+                "fail"
+            })
+
+            override fun onError(e: GetCredentialException) {
+                Log.w("FILEXO", "google: ${e.type} ${e.message}")
+                picked(if (e is GetCredentialCancellationException) "" else "fail")
+            }
+        })
+    } catch (e: Exception) {
+        Log.w("FILEXO", "google: ${e.javaClass.simpleName}")
+        picked("fail")
+    }
+
+    /** الرمز لصفحتنا. فارغ: أغلق المستخدم القائمة */
+    private fun picked(token: String) {
+        if (!isDestroyed && ours(Uri.parse(web.url ?: return))) web.evaluateJavascript("window.filexoGoogle&&filexoGoogle(${JSONObject.quote(token)})", null)
+    }
+
     // --- إشعار «ملفك جاهز» ---
     private val notes get() = getSystemService(NotificationManager::class.java)
-    private fun notesOn() = notes.areNotificationsEnabled() && (Build.VERSION.SDK_INT < 26 || notes.getNotificationChannel("ready")?.importance != NotificationManager.IMPORTANCE_NONE)
+    private fun notesOn() = notes.areNotificationsEnabled() && (Build.VERSION.SDK_INT < 26 || notes.getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE)
+
+    /** النظام لا يسمح بتعديل قناة موجودة، فالهزاز في قناة جديدة. ومن أوقف القديمة تبقى موقوفة عنده */
+    @android.annotation.TargetApi(26)
+    private fun makeChannel() {
+        val old = notes.getNotificationChannel("ready")
+        val c = NotificationChannel(CHANNEL, getString(R.string.ready_files), if (old?.importance == NotificationManager.IMPORTANCE_NONE) NotificationManager.IMPORTANCE_NONE else NotificationManager.IMPORTANCE_HIGH)
+        c.enableVibration(true)
+        c.vibrationPattern = longArrayOf(0, 250, 150, 250)
+        notes.createNotificationChannel(c)
+        if (old != null) notes.deleteNotificationChannel("ready")
+    }
 
     /** عنوان هذا الجوال للإشعارات. فارغ إذا لم يُسمح بها أو لا توجد خدمات Google */
     private fun address() {
@@ -578,6 +626,7 @@ class MainActivity : Activity() {
         const val SAVE = 2
         const val SHOOT = 3
         const val PUSH = 4
+        const val CHANNEL = "done"
         const val NOTIFY = "android.permission.POST_NOTIFICATIONS"
         const val STORAGE = "android.permission.WRITE_EXTERNAL_STORAGE"
     }

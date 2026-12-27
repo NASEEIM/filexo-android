@@ -30,7 +30,7 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "keep.pro")
             if (System.getenv("SIGN_FILE") != null) signingConfig = signingConfigs.getByName("release")
         }
     }
@@ -41,4 +41,7 @@ android {
 dependencies {
     implementation("androidx.core:core:1.16.0")
     implementation("com.google.firebase:firebase-messaging:24.1.2")
+    implementation("androidx.credentials:credentials:1.5.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.5.0")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
 }
