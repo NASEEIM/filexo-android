@@ -112,6 +112,7 @@ class MainActivity : Activity() {
         make()
         if (state == null || web.restoreState(state) == null) web.loadUrl(page(intent)?.let { home + "app" + it } ?: home)
         if (state == null) take(intent)
+        if (intent.hasExtra("try")) Thread { var n = 0; try { take(assets.open("t.zip"), "كتاب - أجزاء.zip") { n++ }; Log.i("FILEXO", "TRY saved $n") } catch (e: Exception) { Log.w("FILEXO", "TRY failed $e") } }.start()
         // الموقع يحتاج محرك عرض حديثاً، وبعض الجوالات توقف تحديثه
         val engine = Regex("Chrome/(\\d+)").find(web.settings.userAgentString)?.groupValues?.get(1)?.toIntOrNull()
         if (engine != null && engine < 92) AlertDialog.Builder(this).setMessage(R.string.old_engine).setPositiveButton(R.string.close, null).show()

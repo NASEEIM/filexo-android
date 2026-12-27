@@ -20,6 +20,9 @@ if [ "$API" -ge 36 ]; then
   sleep 15; adb shell ping -c1 -W3 8.8.8.8 | tail -2 || true; adb shell ping -c1 -W3 github.com | head -2 || true
   adb shell dumpsys connectivity | grep -E "NetworkAgentInfo|Active default" | cut -c1-220 | head -5; adb logcat -d -s FILEXO:W | tail -3
 fi
+adb shell am force-stop $A; adb logcat -c; adb shell am start -W -n $A/.MainActivity --es try 1; sleep 12; adb logcat -d -s FILEXO | grep TRY
+adb shell content query --uri content://media/external/images/media --projection _display_name:relative_path:is_pending | head; adb shell find /sdcard/Download /sdcard/Pictures -name "*" -type f | head; adb shell am force-stop $A; adb shell am start -W -n $A/.MainActivity --es to updates; sleep 14; text | head -12
+adb shell am force-stop $A; adb shell am start -W -n $A/.MainActivity
 # الدخول إلزامي، فنفحص ما قبله
 see home "^Create account$"
 tap "App language"; see languages "^(Deutsch|Español|Français)$"
