@@ -16,6 +16,7 @@ android {
         buildConfigField("String", "HOST", "\"$siteHost\"")
     }
     buildFeatures { buildConfig = true }
+    androidResources { localeFilters += listOf("ar", "en") } // المكتبات تجلب 80 لغة لنصوص لا نعرضها
     signingConfigs {
         create("release") {
             // المفتاح من أسرار GitHub فقط، ولا يوجد في المستودع
@@ -30,7 +31,7 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "keep.pro")
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
             if (System.getenv("SIGN_FILE") != null) signingConfig = signingConfigs.getByName("release")
         }
     }
