@@ -110,7 +110,7 @@ class MainActivity : Activity() {
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(net)
         if (Build.VERSION.SDK_INT >= 26) makeChannel()
         make()
-        if (state == null || web.restoreState(state) == null) web.loadUrl(home)
+        if (state == null || web.restoreState(state) == null) web.loadUrl(page(intent)?.let { home + "app" + it } ?: home)
         if (state == null) take(intent)
         // الموقع يحتاج محرك عرض حديثاً، وبعض الجوالات توقف تحديثه
         val engine = Regex("Chrome/(\\d+)").find(web.settings.userAgentString)?.groupValues?.get(1)?.toIntOrNull()
@@ -174,6 +174,22 @@ class MainActivity : Activity() {
             try { startActivity(i) } catch (e: ActivityNotFoundException) { toast(R.string.no_app) }
         }
 
+        /** صور إلى الاستوديو، وغيرها إلى التنزيلات. path نتيجة أداة من موقعنا فقط */
+        @JavascriptInterface
+        fun saveAll(path: String, name: String) {
+            if (!Regex("/api/out/[A-Za-z0-9_-]{75}/file").matches(path)) return
+            runOnUiThread {
+                if (isDestroyed || unpacking != null) return@runOnUiThread
+                unpacking = path to name
+                if (Build.VERSION.SDK_INT <= 28 && checkSelfPermission(STORAGE) != PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(STORAGE), ALBUM) else unpack()
+            }
+        }
+
+        @JavascriptInterface
+        fun shareText(text: String) = runOnUiThread {
+            if (!isDestroyed) startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text.take(2000)), null))
+        }
+
         /** مشاركة ملف من ملفات المستخدم في موقعنا مباشرة، بدون تنزيله إلى مجلد التنزيلات */
         @JavascriptInterface
         fun share(path: String, name: String) {
@@ -235,6 +251,80 @@ class MainActivity : Activity() {
 
     private fun pushed(token: String) = runOnUiThread {
         if (!isDestroyed) web.evaluateJavascript("dispatchEvent(new CustomEvent('fet-push',{detail:${JSONObject.quote(token)}}))", null)
+    }
+
+    // --- حفظ كل ما في النتيجة بضغطة: كل صورة وملف وحده، بدون ملف مضغوط ---
+    private var unpacking: Pair<String, String>? = null
+
+    private fun unpack() {
+        val (path, name) = unpacking ?: return
+        val cookie = CookieManager.getInstance().getCookie(home) ?: ""
+        Thread {
+            var n = 0
+            var ok = true
+            try {
+                val c = java.net.URL(home.dropLast(1) + path).openConnection() as java.net.HttpURLConnection
+                c.instanceFollowRedirects = false
+                c.connectTimeout = 20000
+                c.readTimeout = 60000
+                c.setRequestProperty("cookie", cookie)
+                try {
+                    if (c.responseCode != 200) throw java.io.IOException("status ${c.responseCode}")
+                    if (!name.lowercase().endsWith(".zip")) c.inputStream.use { keep(name, "", it); n = 1 }
+                    else java.util.zip.ZipInputStream(c.inputStream.buffered()).use { z ->
+                        val folder = clean(name.dropLast(4))
+                        while (true) {
+                            val e = z.nextEntry ?: break
+                            if (!e.isDirectory) { keep(e.name.substringAfterLast('/'), folder, z); n++ }
+                        }
+                    }
+                } finally {
+                    c.disconnect()
+                }
+            } catch (e: Exception) { // انقطع النت، أو امتلأ الجوال
+                Log.w("FILEXO", "save all: ${e.javaClass.simpleName} after $n")
+                ok = false
+            }
+            Log.i("FILEXO", "saved $n")
+            runOnUiThread {
+                unpacking = null
+                if (!isDestroyed) web.evaluateJavascript("dispatchEvent(new CustomEvent('fet-saved',{detail:${if (ok) n else 0}}))", null)
+            }
+        }.start()
+    }
+
+    private fun clean(s: String) = s.replace(Regex("[/\\\\:*?\"<>|\\p{Cntrl}]"), "_").trim().trimStart('.').take(80).ifEmpty { "file" }
+
+    private fun keep(name: String, folder: String, from: java.io.InputStream) {
+        val pic = name.substringAfterLast('.', "").lowercase() in setOf("jpg", "jpeg", "png", "webp")
+        // الصور باسم ملفها، حتى تعرف من أين جاءت وتبقى بترتيبها
+        val file = if (pic && folder.isNotEmpty()) "$folder - ${clean(name)}" else clean(name)
+        val mime = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.substringAfterLast('.', "").lowercase()) ?: "application/octet-stream"
+        if (Build.VERSION.SDK_INT >= 29) {
+            val v = android.content.ContentValues()
+            v.put(MediaStore.MediaColumns.DISPLAY_NAME, file)
+            v.put(MediaStore.MediaColumns.MIME_TYPE, mime)
+            v.put(MediaStore.MediaColumns.RELATIVE_PATH, if (pic) "${Environment.DIRECTORY_PICTURES}/FILEXO" else "${Environment.DIRECTORY_DOWNLOADS}/FILEXO" + if (folder.isEmpty()) "" else "/$folder")
+            v.put(MediaStore.MediaColumns.IS_PENDING, 1)
+            val u = contentResolver.insert(if (pic) MediaStore.Images.Media.EXTERNAL_CONTENT_URI else MediaStore.Downloads.EXTERNAL_CONTENT_URI, v) ?: throw java.io.IOException("no place")
+            try {
+                (contentResolver.openOutputStream(u) ?: throw java.io.IOException("no place")).use { from.copyTo(it) }
+            } catch (e: Exception) {
+                contentResolver.delete(u, null, null) // لا نترك ملفاً ناقصاً
+                throw e
+            }
+            v.clear()
+            v.put(MediaStore.MediaColumns.IS_PENDING, 0)
+            contentResolver.update(u, v, null, null)
+            return
+        }
+        @Suppress("DEPRECATION")
+        val dir = File(Environment.getExternalStoragePublicDirectory(if (pic) Environment.DIRECTORY_PICTURES else Environment.DIRECTORY_DOWNLOADS), if (pic || folder.isEmpty()) "FILEXO" else "FILEXO/$folder").apply { mkdirs() }
+        var to = File(dir, file)
+        var k = 1
+        while (to.exists()) to = File(dir, "${file.substringBeforeLast('.')} (${k++}).${file.substringAfterLast('.')}")
+        to.outputStream().use { from.copyTo(it) }
+        android.media.MediaScannerConnection.scanFile(this, arrayOf(to.path), arrayOf(mime), null)
     }
 
     private var sharing = false
@@ -482,9 +572,13 @@ class MainActivity : Activity() {
     // --- ملفات من تطبيقات أخرى ---
     override fun onNewIntent(i: Intent) {
         super.onNewIntent(i)
+        page(i)?.let { web.evaluateJavascript("location.hash='$it'", null) }
         take(i)
         tell()
     }
+
+    /** ضغطة على الإشعار تفتح شاشته: رد الدعم مثلاً */
+    private fun page(i: Intent?): String? = i?.getStringExtra("to")?.takeIf { Regex("[a-z]{2,12}(/[a-z]{2,12})?").matches(it) }?.let { "#/$it" }
 
     @Suppress("DEPRECATION")
     private fun take(i: Intent?) {
@@ -576,6 +670,12 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(code: Int, p: Array<out String>, g: IntArray) {
         if (code == PUSH) return address()
+        if (code == ALBUM) {
+            if (g.firstOrNull() == PackageManager.PERMISSION_GRANTED) return unpack()
+            unpacking = null
+            toast(R.string.need_storage)
+            return web.evaluateJavascript("dispatchEvent(new CustomEvent('fet-saved',{detail:0}))", null)
+        }
         if (code != SAVE) return
         if (g.firstOrNull() == PackageManager.PERMISSION_GRANTED) return download()
         waiting = null
@@ -626,6 +726,7 @@ class MainActivity : Activity() {
         const val SAVE = 2
         const val SHOOT = 3
         const val PUSH = 4
+        const val ALBUM = 5
         const val CHANNEL = "done"
         const val NOTIFY = "android.permission.POST_NOTIFICATIONS"
         const val STORAGE = "android.permission.WRITE_EXTERNAL_STORAGE"
