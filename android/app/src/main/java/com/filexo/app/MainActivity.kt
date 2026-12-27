@@ -270,14 +270,7 @@ class MainActivity : Activity() {
                 c.setRequestProperty("cookie", cookie)
                 try {
                     if (c.responseCode != 200) throw java.io.IOException("status ${c.responseCode}")
-                    if (!name.lowercase().endsWith(".zip")) c.inputStream.use { keep(name, "", it); n = 1 }
-                    else java.util.zip.ZipInputStream(c.inputStream.buffered()).use { z ->
-                        val folder = clean(name.dropLast(4))
-                        while (true) {
-                            val e = z.nextEntry ?: break
-                            if (!e.isDirectory) { keep(e.name.substringAfterLast('/'), folder, z); n++ }
-                        }
-                    }
+                    c.inputStream.use { take(it, name) { n++ } }
                 } finally {
                     c.disconnect()
                 }
@@ -291,6 +284,16 @@ class MainActivity : Activity() {
                 if (!isDestroyed) web.evaluateJavascript("dispatchEvent(new CustomEvent('fet-saved',{detail:${if (ok) n else 0}}))", null)
             }
         }.start()
+    }
+
+    private fun take(from: java.io.InputStream, name: String, one: () -> Unit) {
+        if (!name.lowercase().endsWith(".zip")) { keep(name, "", from); return one() }
+        val z = java.util.zip.ZipInputStream(from.buffered())
+        val folder = clean(name.dropLast(4))
+        while (true) {
+            val e = z.nextEntry ?: break
+            if (!e.isDirectory) { keep(e.name.substringAfterLast('/'), folder, z); one() }
+        }
     }
 
     private fun clean(s: String) = s.replace(Regex("[/\\\\:*?\"<>|\\p{Cntrl}]"), "_").trim().trimStart('.').take(80).ifEmpty { "file" }
