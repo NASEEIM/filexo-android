@@ -6,7 +6,7 @@ text() { adb shell rm -f /sdcard/ui.xml; adb shell uiautomator dump /sdcard/ui.x
 see() { # ينتظر ظهور نص على الشاشة
   local t=""
   for _ in $(seq 20); do t=$(text); if grep -qE "$2" <<< "$t"; then echo "OK $1"; adb exec-out screencap -p > "shots/$1.png"; return; fi; sleep 3; done
-  echo "MISSING on screen: $1 ($2)"; echo "$t" | head -40; adb exec-out screencap -p > "shots/$1-failed.png"; adb logcat -d | grep -E "FATAL|E AndroidRuntime|FILEXO|filexo|ActivityTaskManager|lowmemorykiller|libc *:" | grep -vE "chromium|ResourcesManager" | tail -45 | cut -c1-260; exit 1
+  echo "MISSING on screen: $1 ($2)"; echo "$t" | head -40; adb exec-out screencap -p > "shots/$1-failed.png"; adb shell dumpsys activity exit-info $A | grep -E "timestamp|reason|description" | head -12; adb logcat -d | grep -E "FATAL|E AndroidRuntime|FILEXO|filexo|ActivityTaskManager|lowmemorykiller|libc *:" | grep -vE "chromium|ResourcesManager|_for_attestation" | tail -45 | cut -c1-260; exit 1
 }
 [ "$API" -lt 36 ] || { adb shell svc wifi disable; adb shell svc data enable; sleep 8; } # واي فاي المحاكي لا يعمل هنا
 # بعد الإقلاع تعيد خدمات قوقل تشغيل نفسها، ويقفل النظام معها أي تطبيق مفتوح. ننتظر حتى تثبت
