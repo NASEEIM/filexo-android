@@ -16,6 +16,7 @@ android {
         buildConfigField("String", "HOST", "\"$siteHost\"")
     }
     buildFeatures { buildConfig = true }
+    androidResources { localeFilters += listOf("ar", "en") } // المكتبات تجلب 80 لغة لنصوص لا نعرضها
     signingConfigs {
         create("release") {
             // المفتاح من أسرار GitHub فقط، ولا يوجد في المستودع
@@ -41,4 +42,7 @@ android {
 dependencies {
     implementation("androidx.core:core:1.16.0")
     implementation("com.google.firebase:firebase-messaging:24.1.2")
+    implementation("androidx.credentials:credentials:1.5.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.5.0")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
 }
