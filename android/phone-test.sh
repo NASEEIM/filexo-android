@@ -20,6 +20,9 @@ if [ "$API" -ge 36 ]; then
   sleep 15; adb shell ping -c1 -W3 8.8.8.8 | tail -2 || true; adb shell ping -c1 -W3 github.com | head -2 || true
   adb shell dumpsys connectivity | grep -E "NetworkAgentInfo|Active default" | cut -c1-220 | head -5; adb logcat -d -s FILEXO:W | tail -3
 fi
+adb shell dumpsys notification | grep -A3 "mId='done'" | head -8 || true
+adb shell am force-stop $A; adb logcat -c; adb shell am start -W -n $A/.MainActivity --es try 1; sleep 25; adb exec-out screencap -p > shots/google.png; text | head -20; adb logcat -d | grep -E "FILEXO|FATAL|AndroidRuntime|CredMan|CredentialManager" | cut -c1-300 | tail -30
+adb shell input keyevent BACK; sleep 3; adb logcat -d -s FILEXO | tail -5; adb shell am force-stop $A; adb shell am start -W -n $A/.MainActivity
 # الدخول إلزامي، فنفحص ما قبله
 see home "^Create account$"
 tap "App language"; see languages "^(Deutsch|Español|Français)$"
