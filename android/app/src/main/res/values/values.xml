@@ -13,8 +13,10 @@
     <string name="close">إغلاق</string>
     <string name="offline">لا يوجد اتصال بالإنترنت</string>
     <string name="old_engine">محرك العرض في جوالك قديم. حدّث Chrome و Android System WebView من المتجر، ثم افتح FILEXO من جديد.</string>
+    <string name="ready_files">ملفات جاهزة</string>
     <string name="retry">إعادة المحاولة</string>
     <color name="bg">#F7F9FD</color>
+    <color name="brand">#7A3CF0</color>
     <color name="ink">#0B0B0E</color>
     <style name="AppBase" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/bg</item>

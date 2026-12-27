@@ -3,6 +3,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- تحديث التطبيق من داخله. يُحذف من نسخة المتجر لأن المتجر يحدّثه -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
@@ -59,6 +60,12 @@
                 <data android:mimeType="image/webp" />
             </intent-filter>
         </activity>
+        <!-- الإشعارات: لا يُنشأ عنوان للجوال إلا بعد موافقة المستخدم، وبلا أي إحصاءات -->
+        <meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false" />
+        <meta-data android:name="firebase_analytics_collection_deactivated" android:value="true" />
+        <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="ready" />
+        <meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@drawable/ic_note" />
+        <meta-data android:name="com.google.firebase.messaging.default_notification_color" android:resource="@color/brand" />
         <!-- لصورة الكاميرا المؤقتة فقط -->
         <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.camera"
             android:exported="false" android:grantUriPermissions="true">

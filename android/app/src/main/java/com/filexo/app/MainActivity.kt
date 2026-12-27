@@ -3,6 +3,8 @@ package com.filexo.app
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.DownloadManager
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -21,6 +23,7 @@ import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.provider.Settings
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
@@ -43,6 +46,7 @@ import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import com.google.firebase.messaging.FirebaseMessaging
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
@@ -96,6 +100,7 @@ class MainActivity : Activity() {
         })
         ContextCompat.registerReceiver(this, done, IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE), ContextCompat.RECEIVER_EXPORTED)
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(net)
+        if (Build.VERSION.SDK_INT >= 26) notes.createNotificationChannel(NotificationChannel("ready", getString(R.string.ready_files), NotificationManager.IMPORTANCE_HIGH))
         make()
         if (state == null || web.restoreState(state) == null) web.loadUrl(home)
         if (state == null) take(intent)
@@ -139,12 +144,49 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun update() = runOnUiThread { if (!isDestroyed && update == -1L) getUpdate() }
 
+        @JavascriptInterface
+        fun pushOn() = notesOn()
+
+        /** ask: المستخدم أمام طلب الإذن. بدونها نجدد العنوان فقط */
+        @JavascriptInterface
+        fun push(ask: Boolean) = runOnUiThread {
+            if (isDestroyed) return@runOnUiThread
+            if (ask && Build.VERSION.SDK_INT >= 33 && checkSelfPermission(NOTIFY) != PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(NOTIFY), PUSH)
+            else address()
+        }
+
+        @JavascriptInterface
+        fun pushSettings() = runOnUiThread {
+            val i = if (Build.VERSION.SDK_INT >= 26) Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+            else Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
+            try { startActivity(i) } catch (e: ActivityNotFoundException) { toast(R.string.no_app) }
+        }
+
         /** مشاركة ملف من ملفات المستخدم في موقعنا مباشرة، بدون تنزيله إلى مجلد التنزيلات */
         @JavascriptInterface
         fun share(path: String, name: String) {
             if (!Regex("/api/(out/[A-Za-z0-9_-]{75}/file|files/[0-9a-f]{32}/content)").matches(path)) return
             runOnUiThread { if (!isDestroyed && !sharing) { sharing = true; toast(R.string.sharing); val c = CookieManager.getInstance().getCookie(home) ?: ""; Thread { fetchAndShare(path, name, c) }.start() } }
         }
+    }
+
+    // --- إشعار «ملفك جاهز» ---
+    private val notes get() = getSystemService(NotificationManager::class.java)
+    private fun notesOn() = notes.areNotificationsEnabled() && (Build.VERSION.SDK_INT < 26 || notes.getNotificationChannel("ready")?.importance != NotificationManager.IMPORTANCE_NONE)
+
+    /** عنوان هذا الجوال للإشعارات. فارغ إذا لم يُسمح بها أو لا توجد خدمات Google */
+    private fun address() {
+        if (!notesOn()) return pushed("")
+        try {
+            FirebaseMessaging.getInstance().token.addOnCompleteListener { pushed(if (it.isSuccessful) it.result ?: "" else "") }
+        } catch (e: Exception) {
+            Log.w("FILEXO", "no push here: ${e.javaClass.simpleName}")
+            pushed("")
+        }
+    }
+
+    private fun pushed(token: String) = runOnUiThread {
+        if (!isDestroyed) web.evaluateJavascript("dispatchEvent(new CustomEvent('fet-push',{detail:${JSONObject.quote(token)}}))", null)
     }
 
     private var sharing = false
@@ -424,6 +466,7 @@ class MainActivity : Activity() {
         return try {
             val data = contentResolver.openInputStream(u) ?: return missing()
             val head = mapOf("x-name" to Uri.encode(nameOf(u)), "cache-control" to "no-store", "x-content-type-options" to "nosniff")
+            Log.i("FILEXO", "shared file handed to the page")
             WebResourceResponse("application/octet-stream", null, 200, "OK", head, data)
         } catch (e: Exception) { // ملف حُذف أو انتهى الإذن
             Log.w("FILEXO", "shared file not readable: ${e.javaClass.simpleName}")
@@ -484,6 +527,7 @@ class MainActivity : Activity() {
         "<p>${getString(R.string.offline)}</p><p><a style='display:inline-block;background:#7A3CF0;color:#fff;padding:14px 30px;border-radius:14px;text-decoration:none' href='$home'>${getString(R.string.retry)}</a></p>"
 
     override fun onRequestPermissionsResult(code: Int, p: Array<out String>, g: IntArray) {
+        if (code == PUSH) return address()
         if (code != SAVE) return
         if (g.firstOrNull() == PackageManager.PERMISSION_GRANTED) return download()
         waiting = null
@@ -533,6 +577,8 @@ class MainActivity : Activity() {
         const val PICK = 1
         const val SAVE = 2
         const val SHOOT = 3
+        const val PUSH = 4
+        const val NOTIFY = "android.permission.POST_NOTIFICATIONS"
         const val STORAGE = "android.permission.WRITE_EXTERNAL_STORAGE"
     }
 }

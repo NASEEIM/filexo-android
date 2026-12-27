@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- معرّفات مشروع الإشعارات. عامة بطبيعتها وموجودة داخل كل نسخة من التطبيق، ولا تسمح بإرسال شيء. مفتاح الإرسال في السيرفر فقط -->
+<resources>
+    <string name="google_app_id" translatable="false">1:837731070091:android:5a1cb802ea93fa8527a48e</string>
+    <string name="gcm_defaultSenderId" translatable="false">837731070091</string>
+    <string name="project_id" translatable="false">filexo-36fde</string>
+    <string name="google_api_key" translatable="false">AIzaSyA8_moOcU7FiBKjb0gNv448ncJaX_20-So</string>
+</resources>
