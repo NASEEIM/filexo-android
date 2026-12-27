@@ -22,7 +22,7 @@ if [ "$API" -ge 36 ]; then
 fi
 # الدخول إلزامي، فنفحص ما قبله
 see home "^Create account$"
-tap "Privacy policy"; see privacy-page "What we keep of your data"; adb shell input keyevent BACK; see back-inside "^Create account$"
+tap "App language"; see languages "^(Deutsch|Español|Français)$"
 got() { for _ in $(seq 20); do if adb logcat -d -s FILEXO | grep -qE "$2"; then echo "OK $1"; return; fi; sleep 3; done; echo "MISSING in log: $1"; adb logcat -d -s FILEXO | tail; exit 1; }
 printf '%%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 400]>>endobj\ntrailer<</Root 1 0 R>>\n' > lecture.pdf
 adb push lecture.pdf /sdcard/Download/lecture.pdf
