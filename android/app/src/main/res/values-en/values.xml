@@ -5,6 +5,7 @@
     <string name="updating">Downloading the update. Your phone will then ask to install it</string>
     <string name="sharing">Preparing the file to share</string>
     <string name="saved">File saved</string>
+    <string name="kept">Saved</string>
     <string name="save_failed">The download did not finish. Try again</string>
     <string name="need_storage">Allow storage so the file can be saved</string>
     <string name="open">Open</string>

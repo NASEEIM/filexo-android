@@ -6,6 +6,7 @@
     <string name="updating">ننزّل التحديث، ثم يسألك الجوال عن التثبيت</string>
     <string name="sharing">نجهّز الملف للمشاركة</string>
     <string name="saved">نزل الملف</string>
+    <string name="kept">تم الحفظ</string>
     <string name="save_failed">لم يكتمل التنزيل، حاول مرة أخرى</string>
     <string name="need_storage">اسمح بالتخزين حتى ننزّل الملف</string>
     <string name="open">فتح</string>

@@ -94,6 +94,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        keeping = state?.getString("keeping")
         volumeControlStream = AudioManager.STREAM_MUSIC // أزرار الصوت تتحكم بصوت القراءة لا الرنين
         File(cacheDir, "camera").deleteRecursively()
         frame = FrameLayout(this).apply { setBackgroundColor(Color.parseColor("#F7F9FD")) }
@@ -188,6 +189,27 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun shareText(text: String) = runOnUiThread {
             if (!isDestroyed) startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text.take(2000)), null))
+        }
+
+        /** قُرئت الرسالة داخل التطبيق: يختفي إشعارها من شريط الجوال */
+        @JavascriptInterface
+        fun seen(what: String) { if (Regex("[a-z]{2,12}").matches(what)) notes.cancel(what, 0) }
+
+        /** حفظ في أي تخزين يختاره من قائمة الجوال: Drive أو OneDrive أو مجلد. لا نطلب إذناً على ملفاته هناك */
+        @JavascriptInterface
+        fun saveTo(path: String, name: String) {
+            if (!Regex("/api/(out/[A-Za-z0-9_-]{75}/file|files/[0-9a-f]{32}/content)").matches(path)) return
+            runOnUiThread {
+                if (isDestroyed || sharing) return@runOnUiThread
+                keeping = path
+                val safe = name.replace(Regex("[/\\\\:*?\"<>|\\p{Cntrl}]"), "_").takeLast(120).trimStart('.').ifEmpty { "file" }
+                val mime = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(safe.substringAfterLast('.', "").lowercase()) ?: "application/octet-stream"
+                try {
+                    startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(mime).putExtra(Intent.EXTRA_TITLE, safe), KEEP)
+                } catch (e: ActivityNotFoundException) {
+                    toast(R.string.no_app)
+                }
+            }
         }
 
         /** مشاركة ملف من ملفات المستخدم في موقعنا مباشرة، بدون تنزيله إلى مجلد التنزيلات */
@@ -331,6 +353,7 @@ class MainActivity : Activity() {
     }
 
     private var sharing = false
+    private var keeping: String? = null
 
     private fun fetchAndShare(path: String, name: String, cookie: String) {
         val dir = File(cacheDir, "share")
@@ -361,6 +384,26 @@ class MainActivity : Activity() {
             i.clipData = android.content.ClipData.newRawUri(got.name, uri)
             startActivity(Intent.createChooser(i, null))
         }
+    }
+
+    /** ينقل الملف إلى المكان الذي اختاره. إذا انقطع النقل نحذف الملف الناقص */
+    private fun keepAt(path: String, to: Uri, cookie: String) {
+        val ok = try {
+            val c = java.net.URL(home.dropLast(1) + path).openConnection() as java.net.HttpURLConnection
+            c.instanceFollowRedirects = false
+            c.connectTimeout = 20000
+            c.readTimeout = 60000
+            c.setRequestProperty("cookie", cookie)
+            try {
+                c.responseCode == 200 && contentResolver.openOutputStream(to, "w")?.use { o -> c.inputStream.use { it.copyTo(o) } } != null
+            } finally {
+                c.disconnect()
+            }
+        } catch (e: Exception) {
+            false
+        }
+        if (!ok) try { android.provider.DocumentsContract.deleteDocument(contentResolver, to) } catch (e: Exception) { Log.w("FILEXO", "keep: ${e.javaClass.simpleName}") }
+        runOnUiThread { sharing = false; if (!isDestroyed) toast(if (ok) R.string.kept else R.string.save_failed) }
     }
 
     private fun getUpdate() = try {
@@ -687,6 +730,16 @@ class MainActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(code: Int, result: Int, data: Intent?) {
+        if (code == KEEP) {
+            val path = keeping
+            val to = data?.data
+            keeping = null
+            if (result != RESULT_OK || path == null || to?.scheme != "content") return
+            sharing = true
+            val c = CookieManager.getInstance().getCookie(home) ?: ""
+            Thread { keepAt(path, to, c) }.start()
+            return
+        }
         if (code != PICK && code != SHOOT) return
         val clip = data?.clipData
         val got = when {
@@ -709,6 +762,7 @@ class MainActivity : Activity() {
     override fun onSaveInstanceState(out: Bundle) {
         super.onSaveInstanceState(out)
         web.saveState(out)
+        out.putString("keeping", keeping)
     }
 
     override fun onPause() {
@@ -730,6 +784,7 @@ class MainActivity : Activity() {
         const val SHOOT = 3
         const val PUSH = 4
         const val ALBUM = 5
+        const val KEEP = 6
         const val CHANNEL = "done"
         const val NOTIFY = "android.permission.POST_NOTIFICATIONS"
         const val STORAGE = "android.permission.WRITE_EXTERNAL_STORAGE"
