@@ -585,11 +585,25 @@ class MainActivity : Activity() {
             picking = cb
             photo = null
             if (p.isCaptureEnabled && camera()) return true
+            val many = p.mode == FileChooserParams.MODE_OPEN_MULTIPLE
+            if ("image/*" in p.acceptTypes && album(many)) return true
             val i = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
-                .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, p.mode == FileChooserParams.MODE_OPEN_MULTIPLE)
-            if (p.acceptTypes.isNotEmpty() && p.acceptTypes.all { it.startsWith("image/") }) i.putExtra(Intent.EXTRA_MIME_TYPES, p.acceptTypes)
+                .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, many)
+            if (p.acceptTypes.isNotEmpty() && p.acceptTypes.all { it.startsWith("image/") || it in PICS }) i.setType("image/*")
             return start(i)
         }
+    }
+
+    /** ألبوم الصور في الجوال: منتقي أندرويد الجديد إن وُجد، وإلا تطبيق المعرض. لا يحتاج أي صلاحية */
+    private fun album(many: Boolean): Boolean {
+        val old = Intent(Intent.ACTION_PICK).setDataAndType(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "image/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, many)
+        val new = if (Build.VERSION.SDK_INT < 33) null else Intent(MediaStore.ACTION_PICK_IMAGES).setType("image/*").apply { if (many) putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, minOf(30, MediaStore.getPickImagesMaxLimit())) }
+        for (i in listOfNotNull(new, old)) try {
+            startActivityForResult(i, PICK)
+            return true
+        } catch (e: ActivityNotFoundException) { // نجرب الطريقة التالية
+        }
+        return false
     }
 
     private fun start(i: Intent) = try {
@@ -785,6 +799,7 @@ class MainActivity : Activity() {
         const val PUSH = 4
         const val ALBUM = 5
         const val KEEP = 6
+        val PICS = setOf(".png", ".jpg", ".jpeg", ".webp")
         const val CHANNEL = "done"
         const val NOTIFY = "android.permission.POST_NOTIFICATIONS"
         const val STORAGE = "android.permission.WRITE_EXTERNAL_STORAGE"
