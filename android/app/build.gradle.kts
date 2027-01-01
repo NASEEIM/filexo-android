@@ -41,6 +41,8 @@ android {
 
 dependencies {
     implementation("androidx.core:core:1.16.0")
+    implementation("androidx.webkit:webkit:1.12.1") // الدخول بالبصمة داخل التطبيق
+    implementation("com.google.android.play:integrity:1.4.0") // مطفأ حتى ننزل في المتجر
     implementation("com.google.firebase:firebase-messaging:24.1.2")
     implementation("androidx.credentials:credentials:1.5.0")
     implementation("androidx.credentials:credentials-play-services-auth:1.5.0")

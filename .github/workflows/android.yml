@@ -56,7 +56,14 @@ jobs:
           mkdir -p "$GITHUB_WORKSPACE/out"
           cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/out/FILEXO.apk"
           cp app/build/outputs/bundle/release/app-release.aab "$GITHUB_WORKSPACE/out/FILEXO.aab"
+          # نسخة «معدّلة»: نفس التطبيق بتوقيع غيرنا، لفحص أن التطبيق يكشفها. لا تُنشر
+          mkdir -p "$RUNNER_TEMP/fake"
+          keytool -genkeypair -keystore "$RUNNER_TEMP/other.p12" -storepass other-key -alias x -keyalg RSA -keysize 2048 -dname CN=x > /dev/null 2>&1
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" sign --ks "$RUNNER_TEMP/other.p12" --ks-pass pass:other-key --out "$RUNNER_TEMP/fake/fake.apk" app/build/outputs/apk/release/app-release.apk
           echo "ok=1" >> "$GITHUB_OUTPUT"
+      - if: steps.sign.outputs.ok
+        uses: actions/upload-artifact@v4
+        with: { name: fake-test, path: "${{ runner.temp }}/fake/fake.apk", retention-days: 1 }
       - if: steps.sign.outputs.ok
         uses: actions/upload-artifact@v4
         with: { name: FILEXO, path: out/, retention-days: 14 }
@@ -77,6 +84,9 @@ jobs:
       - if: needs.build.outputs.signed
         uses: actions/download-artifact@v4
         with: { name: FILEXO, path: signed }
+      - if: needs.build.outputs.signed
+        uses: actions/download-artifact@v4
+        with: { name: fake-test, path: . }
       - run: if [ -f signed/FILEXO.apk ]; then cp signed/FILEXO.apk app-debug.apk; echo "testing the signed app"; fi
       - run: echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2

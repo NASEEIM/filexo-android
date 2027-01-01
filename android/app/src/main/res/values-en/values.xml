@@ -10,6 +10,9 @@
     <string name="need_storage">Allow storage so the file can be saved</string>
     <string name="open">Open</string>
     <string name="share">Share</string>
+    <string name="fake">This is not our official app</string>
+    <string name="fake_why">This app was changed and is not from us. To keep your files safe, delete it and get the official version from filexo.app</string>
+    <string name="fake_get">Get the official version</string>
     <string name="close">Close</string>
     <string name="offline">No internet connection</string>
     <string name="old_engine">The display engine on this phone is out of date. Update Chrome and Android System WebView from the store, then open FILEXO again.</string>

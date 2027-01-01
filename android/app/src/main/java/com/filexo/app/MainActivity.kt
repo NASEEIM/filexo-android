@@ -52,8 +52,12 @@ import androidx.credentials.GetCredentialRequest
 import androidx.credentials.GetCredentialResponse
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
+import androidx.webkit.WebSettingsCompat
+import androidx.webkit.WebViewFeature
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import com.google.android.play.core.integrity.IntegrityManagerFactory
+import com.google.android.play.core.integrity.IntegrityTokenRequest
 import com.google.firebase.messaging.FirebaseMessaging
 import org.json.JSONArray
 import org.json.JSONObject
@@ -111,11 +115,35 @@ class MainActivity : Activity() {
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(net)
         if (Build.VERSION.SDK_INT >= 26) makeChannel()
         make()
+        if (!genuine()) return fake()
         if (state == null || web.restoreState(state) == null) web.loadUrl(page(intent)?.let { home + "app" + it } ?: home)
         if (state == null) take(intent)
         // الموقع يحتاج محرك عرض حديثاً، وبعض الجوالات توقف تحديثه
         val engine = Regex("Chrome/(\\d+)").find(web.settings.userAgentString)?.groupValues?.get(1)?.toIntOrNull()
         if (engine != null && engine < 92) AlertDialog.Builder(this).setMessage(R.string.old_engine).setPositiveButton(R.string.close, null).show()
+    }
+
+    private var stop = false
+
+    /** هل وقّعنا هذه النسخة نحن؟ النسخة المعدّلة لا تستطيع حمل توقيعنا. أي خطأ في الفحص لا يوقف أحداً، وما جاء من المتجر توقّعه Google */
+    @Suppress("DEPRECATION")
+    private fun genuine(): Boolean = BuildConfig.DEBUG || try {
+        val signers = if (Build.VERSION.SDK_INT >= 28) packageManager.getPackageInfo(packageName, PackageManager.GET_SIGNING_CERTIFICATES).signingInfo!!.let { if (it.hasMultipleSigners()) it.apkContentsSigners else it.signingCertificateHistory }
+        else packageManager.getPackageInfo(packageName, PackageManager.GET_SIGNATURES).signatures!!
+        val from = if (Build.VERSION.SDK_INT >= 30) packageManager.getInstallSourceInfo(packageName).installingPackageName else packageManager.getInstallerPackageName(packageName)
+        from == "com.android.vending" || signers.isEmpty() || signers.any { s -> java.security.MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(Locale.ROOT, it) } == OURS }
+    } catch (e: Exception) {
+        true
+    }
+
+    private fun fake() {
+        stop = true
+        Log.w("FILEXO", "not our signature")
+        AlertDialog.Builder(this).setTitle(R.string.fake).setMessage(R.string.fake_why).setCancelable(false)
+            .setPositiveButton(R.string.fake_get) { _, _ ->
+                try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(home + "download"))) } catch (e: ActivityNotFoundException) { toast(R.string.no_app) }
+                finish()
+            }.setNegativeButton(R.string.close) { _, _ -> finish() }.show()
     }
 
     private fun make() {
@@ -128,6 +156,7 @@ class MainActivity : Activity() {
             allowContentAccess = false
             setSupportMultipleWindows(false)
         }
+        if (keys) WebSettingsCompat.setWebAuthenticationSupport(web.settings, WebSettingsCompat.WEB_AUTHENTICATION_SUPPORT_FOR_APP)
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, false)
         // لا تفتح هذه النافذة إلا موقعنا، فلا يصل هذا الجسر لغيره
         web.addJavascriptInterface(voice, "FilexoVoice")
@@ -156,6 +185,14 @@ class MainActivity : Activity() {
         /** قائمة حسابات Google في الجوال. nonce رقم لمرة واحدة من سيرفرنا */
         @JavascriptInterface
         fun google(nonce: String, client: String) = runOnUiThread { if (!isDestroyed) pickAccount(nonce, client) }
+
+        /** هل يعمل الدخول بالبصمة في هذا الجوال؟ يحتاج محرك عرض حديثاً */
+        @JavascriptInterface
+        fun passkey() = keys
+
+        /** ختم Google Play على نسختنا. الموقع لا يطلبه حتى ننزل في المتجر */
+        @JavascriptInterface
+        fun seal(nonce: String, project: String) = runOnUiThread { if (!isDestroyed) askSeal(nonce, project.toLongOrNull() ?: 0) }
 
         @JavascriptInterface
         fun pushOn() = notesOn()
@@ -217,6 +254,19 @@ class MainActivity : Activity() {
         fun share(path: String, name: String) {
             if (!Regex("/api/(out/[A-Za-z0-9_-]{75}/file|files/[0-9a-f]{32}/content)").matches(path)) return
             runOnUiThread { if (!isDestroyed && !sharing) { sharing = true; toast(R.string.sharing); val c = CookieManager.getInstance().getCookie(home) ?: ""; Thread { fetchAndShare(path, name, c) }.start() } }
+        }
+    }
+
+    private val keys by lazy { try { Build.VERSION.SDK_INT >= 28 && WebViewFeature.isFeatureSupported(WebViewFeature.WEB_AUTHENTICATION) } catch (e: Exception) { false } }
+
+    private fun askSeal(nonce: String, project: Long) {
+        fun give(token: String) = runOnUiThread { if (!isDestroyed && ours(Uri.parse(web.url ?: ""))) web.evaluateJavascript("window.filexoSeal&&filexoSeal(${JSONObject.quote(token)})", null) }
+        try {
+            IntegrityManagerFactory.create(applicationContext).requestIntegrityToken(IntegrityTokenRequest.builder().setNonce(nonce).setCloudProjectNumber(project).build())
+                .addOnCompleteListener { give(if (it.isSuccessful) it.result?.token() ?: "" else "") }
+        } catch (e: Exception) {
+            Log.w("FILEXO", "seal: ${e.javaClass.simpleName}")
+            give("")
         }
     }
 
@@ -632,6 +682,7 @@ class MainActivity : Activity() {
     // --- ملفات من تطبيقات أخرى ---
     override fun onNewIntent(i: Intent) {
         super.onNewIntent(i)
+        if (stop) return
         page(i)?.let { web.evaluateJavascript("location.hash='$it'", null) }
         take(i)
         tell()
@@ -793,6 +844,8 @@ class MainActivity : Activity() {
     }
 
     private companion object {
+        /** بصمة شهادة توقيعنا العامة، وليست سراً */
+        const val OURS = "bcc9927ec165b4bde15bd0bd9f80111b7acc3e2f14b286cb913f188e92442cc5"
         const val PICK = 1
         const val SAVE = 2
         const val SHOOT = 3
