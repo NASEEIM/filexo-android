@@ -46,3 +46,5 @@ adb shell cmd connectivity airplane-mode disable; see online-again "^Create acco
 adb uninstall $A > /dev/null; adb install old.apk; adb shell am start -W -n $A/.MainActivity > /dev/null
 see update-notice "New app version"; tap "Update now"
 see update-install "unknown apps|allowed to install|Do you want to (update|install)|update this app"
+# نسخة بتوقيع غيرنا: تقول إنها ليست الرسمية ولا تفتح الموقع
+if [ -f fake.apk ]; then adb shell input keyevent HOME; adb uninstall $A > /dev/null; adb install fake.apk; adb shell am start -W -n $A/.MainActivity > /dev/null; see fake-stopped "not our official"; fi

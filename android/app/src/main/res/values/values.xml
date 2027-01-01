@@ -11,6 +11,10 @@
     <string name="need_storage">اسمح بالتخزين حتى ننزّل الملف</string>
     <string name="open">فتح</string>
     <string name="share">مشاركة</string>
+    <string name="fake">هذه ليست نسختنا الرسمية</string>
+    <string name="fake_why">هذا التطبيق معدّل وليس منا. لحماية ملفاتك احذفه ونزّل النسخة الرسمية من filexo.app</string>
+    <string name="fake_get">نزّل النسخة الرسمية</string>
+    <string name="asset_statements" translatable="false">[{\"include\": \"https://filexo.app/.well-known/assetlinks.json\"}]</string>
     <string name="close">إغلاق</string>
     <string name="offline">لا يوجد اتصال بالإنترنت</string>
     <string name="old_engine">محرك العرض في جوالك قديم. حدّث Chrome و Android System WebView من المتجر، ثم افتح FILEXO من جديد.</string>
