@@ -1,0 +1,30 @@
+name: models
+on:
+  push:
+    branches: [models]
+permissions:
+  contents: write
+jobs:
+  get:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          B=https://media.githubusercontent.com/media/opencv/opencv_zoo/48b10fa505aeb51fbd127fc60a5c660040e823b7/models
+          curl -fsSL --retry 3 -o lama.onnx "$B/inpainting_lama/inpainting_lama_2025jan.onnx"
+          curl -fsSL --retry 3 -o sam.onnx "$B/image_segmentation_efficientsam/image_segmentation_efficientsam_ti_2025april.onnx"
+          sha256sum -c - <<S
+          7df918ac3921d3daf0aae1d219776cf0dc4e4935f035af81841b40adcf74fdf2  lama.onnx
+          4eb496e0a7259d435b49b66faf1754aa45a5c382a34558ddda9a8c6fe5915d77  sam.onnx
+          S
+          git clone -q --depth 1 -b models "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" r
+          mv lama.onnx sam.onnx r/
+          cd r
+          git config user.name models
+          git config user.email models@users.noreply.github.com
+          git add lama.onnx sam.onnx
+          git commit -qm "OpenCV models, Apache-2.0"
+          git push -q origin models
